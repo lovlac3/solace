@@ -186,6 +186,14 @@ test('settings apply live, search filters, survive reload', async t => {
   eq(await t.p.locator('.menu').count(), 1); eq(await t.p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--kw')), '#ff79c6'); await t.p.goBack()
   await t.p.locator('#settings input').fill('wrap'); eq(await t.p.locator('.sr:visible').count(), 1); await t.tap('.sr:visible .sw'); ok(!(await t.p.locator('.cm-lineWrapping').count())); await t.wait(400); await t.p.reload(); await t.ready(); eq(await t.p.evaluate(() => [__t.app.settings.theme, __t.app.settings.wrap]), ['dracula', false]); ok(!(await t.p.locator('.cm-lineWrapping').count()))
 })
+test('every text has its own size and one size moves them all', async t => {
+  const row = n => t.p.locator('#settings .sr').filter({ has: t.p.locator('.sl', { hasText: new RegExp('^' + n) }) }), hit = async (n, b, times) => { for (let i = 0; i < times; i++) await row(n).locator(`[aria-label=${b}]`).click() }, px = q => t.p.evaluate(q => parseFloat(getComputedStyle(document.querySelector(q)).fontSize), q)
+  await t.cmd('settings'); eq(await Promise.all(['.cm-editor', 'legend', '.sl', '.sl small', '.tab', '.cm-gutters'].map(px)), [13, 13, 13, 11, 13, 13])
+  await hit('everything', 'less', 5); eq(await Promise.all(['.cm-editor', 'legend', '.cm-gutters'].map(px)), [8, 10, 8]); eq(await row('titles').locator('.nv').textContent(), '10')
+  await hit('tabs', 'less', 2); eq(await px('.tab'), 6); eq(await px('legend'), 10); await t.wait(400); await t.p.reload(); await t.ready(); eq(await Promise.all(['.cm-editor', '.tab'].map(px)), [8, 6])
+  await t.cmd('settings'); await row('undo the').locator('button').click(); eq(await row('tabs').locator('.nv').textContent(), '8'); eq(await px('.tab'), 8)
+  await t.p.evaluate(() => { const s = __t.app.settings; s.sizes = {}; s.text = 13; s.uiSize = 11; s.font = 16 }); await hit('row height', 'less', 1); await t.wait(400); await t.p.reload(); await t.ready(); eq(await Promise.all(['.cm-editor', '.tab'].map(px)), [16, 11])
+})
 test('settings tabs follow the scroll and jump', async t => {
   await t.tap('[aria-label=menu]'); await t.wait(200); await t.tap('[aria-label=settings]'); await t.wait(100); await t.tap('.stabs .seg:has-text("files")'); await t.wait(700); eq(await t.p.locator('.stabs .on').textContent(), 'files'); await t.p.evaluate(() => { document.querySelector('.sbody').scrollTop = 0 }); await t.wait(100); eq(await t.p.locator('.stabs .on').textContent(), 'look')
 })

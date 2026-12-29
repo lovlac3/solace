@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url'
 const root = process.env.ROOT || fileURLToPath(new URL('..', import.meta.url))
 const src = `export * from './src/lint.js'; export { fuzzy } from './src/quick.js'; export { buildRe, putIn } from './src/find.js'; export { readZip, makeZip, decode, mime } from './src/store.js'
 export { app, newPath, clash } from './src/app.js'; export { resolve, moduleText, build, guardLoops } from './src/preview.js'; export { isGiant, guessIndent, langOf, GIANT } from './src/cm.js'; export { lua } from './src/lua.js'
-export { ago, base, dir, ext } from './src/ui.js'; export { symbolsFor } from './src/keys.js'; export { EditorState } from '@codemirror/state'; export { getIndentation, ensureSyntaxTree } from '@codemirror/language'`
+export { ago, base, dir, ext } from './src/ui.js'; export * from './src/sizes.js'; export { symbolsFor } from './src/keys.js'; export { EditorState } from '@codemirror/state'; export { getIndentation, ensureSyntaxTree } from '@codemirror/language'`
 const out = await build({ stdin: { contents: src, resolveDir: root }, bundle: true, format: 'esm', write: false, plugins: [inline], define: { __TEST__: 'false', __ONEFILE__: 'false' }, logLevel: 'silent' })
 globalThis.location = { pathname: '/' }
 const m = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
@@ -17,6 +17,21 @@ const at = (s, l, p) => m.check(s, l, p).map(e => [s.slice(e.from, e.to), e.from
 const msgs = (s, l, p) => m.check(s, l, p).map(e => e.msg)
 let n = 0
 const t = (name, f) => { try { f(); n++ } catch (e) { console.log('FAIL ' + name + '\n' + (e.stack || e).toString().split('\n').slice(0, 12).join('\n')); process.exitCode = 1; if (process.env.FAST) process.exit(1) } }
+
+t('one global size, titles never the small ones, separate sizes ride along', () => {
+  const s = m.app.settings, was = { text: s.text, sizes: s.sizes }
+  s.sizes = {}; s.text = 13; for (const k in m.PARTS) eq(m.size(k), m.PARTS[k][1], k)
+  let last = {}
+  for (s.text = m.LOW; s.text <= m.HIGH; s.text++) for (const k in m.PARTS) {
+    ok(m.size('title') >= m.size('ui') && m.size('title') >= m.size('files') && m.size('title') >= m.size('menu'), s.text + ' title'); ok(m.size('hint') < m.size('key')); ok(m.size(k) >= (last[k] || 0), k); last[k] = m.size(k)
+  }
+  s.text = 8; eq([m.size('code'), m.size('title')], [8, 10])
+  m.nudge('title', -1); eq(m.size('title'), 9); s.text = 13; eq(m.size('title'), 12); m.nudge('title', 1); eq(s.sizes, {})
+  for (const k in m.PARTS) { for (let i = 0; i < 50; i++) m.nudge(k, -1); eq(m.size(k), m.least(k)); m.nudge(k, 1); eq(m.size(k), m.least(k) + 1); for (let i = 0; i < 50; i++) m.nudge(k, 1); eq(m.size(k), m.most(k)) }
+  Object.assign(s, was)
+  const old = { uiSize: 15, font: 10 }; m.oldSizes(old); eq([old.sizes.tabs, old.sizes.title, old.sizes.code, old.sizes.key, old.uiSize, old.font], [2, 2, -3, undefined, undefined, undefined])
+  const now = { text: 9, sizes: { ui: 1 } }; m.oldSizes(now); eq(now, { text: 9, sizes: { ui: 1 } })
+})
 
 t('json agrees with JSON.parse on thousands of random broken files', () => {
   let s = 7; const r = k => (s = (s * 1103515245 + 12345) & 0x7fffffff) % k
