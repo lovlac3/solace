@@ -237,6 +237,21 @@ test('a small push is slow, a full push is fast, a slanted one stays on its line
   const go = async (dx, dy) => { await t.setDoc(('x'.repeat(400) + '\n').repeat(9), 100); const [x, y] = await t.mid('.stick.r'); await t.T.down(1, x, y); await t.T.move(1, x + dx, y + dy); await t.wait(600); await t.T.up(1); return (await t.sel())[0] - 100 }
   const slow = await go(10, 0), fast = await go(29, 0), edge = await go(27, 9); ok(slow >= 1 && slow < 8, slow); ok(fast > 18 && fast < 45, fast); ok(edge > 12 && edge < 45, edge)
 })
+test('the stick keeps its column through empty and blank rows', async t => {
+  const l = 'x'.repeat(32), doc = [l, l, '', '    ', '', l, l, l].join('\n'), [x, y] = await t.mid('.stick.r')
+  const at = () => t.p.evaluate(() => { const s = __t.app.view.state, p = s.selection.main.head, l = s.doc.lineAt(p); return [l.number, p - l.from] })
+  const push = async (dx, dy, done) => { await t.T.down(1, x, y); await t.T.move(1, x + dx, y + dy); await t.p.waitForFunction(done); await t.T.up(1); return at() }
+  const line = n => `(() => { const s = __t.app.view.state; return s.doc.lineAt(s.selection.main.head).number ${n} })()`
+  await t.setDoc(doc, 10); let [, c] = await push(14, 20, line('>= 6')); ok(c > 10, c)
+  await t.setDoc(doc, 25);[, c] = await push(-14, 20, line('>= 6')); ok(c > 10 && c < 25, c)
+  await t.setDoc(doc, doc.length - 22);[, c] = await push(14, -20, line('<= 2')); ok(c > 10, c)
+  await t.setDoc(doc, doc.length - 7);[, c] = await push(-14, -20, line('<= 2')); ok(c > 10 && c < 25, c)
+  await t.setDoc(doc, 20); let n; [n, c] = await push(0, 18, line('>= 3')); eq([n, c], [3, 0]);[n, c] = await push(0, 18, line('>= 6')); eq(c, 20)
+})
+test('a slanted push slides along the first and last row', async t => {
+  const l = 'x'.repeat(32), [x, y] = await t.mid('.stick.r')
+  for (const [from, dy] of [[5, -20], [38, 20]]) { await t.setDoc(l + '\n' + l, from); await t.T.down(1, x, y); await t.T.move(1, x + 14, y + dy); await t.wait(700); await t.T.up(1); const [a] = await t.sel(), c = a % 33; ok((a < 33) === (dy < 0) && c > 7 && c < 30, a) }
+})
 test('position tag shows while moving then goes', async t => { await t.setDoc('x'.repeat(50)); const [x, y] = await t.mid('.stick.r'); await t.T.down(1, x, y); await t.T.move(1, x + 25, y); await t.wait(250); ok(/^1:\d+$/.test(await t.p.locator('#spot').textContent())); ok(await t.p.evaluate(() => document.querySelector('#spot').className === 'on')); await t.T.up(1); await t.wait(700); ok(await t.p.evaluate(() => document.querySelector('#spot').className === '')) })
 test('double tap selects a word, hold opens the wheel, middle cancels', async t => {
   await t.setDoc('one two three', 5); await t.dbl('.stick.l'); eq(await t.sel(), [4, 7])

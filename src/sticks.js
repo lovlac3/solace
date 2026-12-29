@@ -66,7 +66,6 @@ const other = s => st[s.side === 'l' ? 'r' : 'l']
 function push(s) {
   s.pushing = true
   s.ax = s.ay = 0
-  s.goal = undefined
   order.push(s.side)
   if (usable() && !inField()) {
     const v = app.view, sel = v.state.selection.main, o = other(s)
@@ -137,23 +136,50 @@ function drive(s, dt) {
   if (inField()) { for (let i = 0; i < Math.abs(nx); i++) step(nx > 0 ? 'right' : 'left', false); return }
   if (!usable() || !s.end) return
   const v = app.view, sel = v.state.selection.main
-  let c = EditorSelection.cursor(s.end === 'a' ? sel.anchor : sel.head, s.assoc || 0, undefined, s.goal)
-  for (let i = 0; i < Math.abs(ny); i++) c = v.moveVertically(c, ny > 0)
-  if (ny) s.goal = c.goalColumn
-  for (let i = 0; i < Math.abs(nx); i++) {
-    const n = v.moveByChar(c, nx > 0)
-    // while also going up or down, stay on the line instead of wrapping around its end
-    if (y && v.state.doc.lineAt(n.head).number !== v.state.doc.lineAt(c.head).number) break
-    c = n
+  const from = s.end === 'a' ? sel.anchor : sel.head
+  // the column to come back to after a short or empty row, kept until something else moves the cursor
+  if (s.at !== from || s.doc !== v.state.doc) s.goal = s.assoc = undefined
+  let c = EditorSelection.cursor(from, s.assoc || 0, undefined, s.goal)
+  if (y) {
+    if (x) s.goal ??= column(v, c)
+    for (let i = 0; i < Math.abs(ny); i++) {
+      const n = v.moveVertically(EditorSelection.cursor(c.head, c.assoc, undefined, s.goal), ny > 0)
+      // no goal means it ran out of rows, a slanted push slides along the edge then
+      if (n.goalColumn === undefined) { if (!x) c = n; break }
+      c = n
+      s.goal = n.goalColumn
+    }
+    if (nx) c = slide(s, v, c, nx)
+  } else {
+    for (let i = 0; i < Math.abs(nx); i++) c = v.moveByChar(c, nx > 0)
+    s.goal = undefined
   }
-  if (nx) s.goal = undefined
   s.assoc = c.assoc
+  s.at = c.head
+  s.doc = v.state.doc
   look.glide = Math.round(130 - 115 * p)
   const next = s.end === 'both' ? c : s.end === 'a' ? EditorSelection.range(c.head, sel.head) : EditorSelection.range(sel.anchor, c.head)
   if (s.end === 'both' || c.head !== (s.end === 'a' ? sel.anchor : sel.head))
     v.dispatch({ selection: next, userEvent: 'select', annotations: gliding.of(true), effects: EditorView.scrollIntoView(c.head, { y: 'nearest', yMargin: 36, xMargin: 30 }) })
   lights()
   showSpot(s, c.head)
+}
+
+const column = (v, c) => {
+  const r = v.coordsAtPos(c.head, c.assoc || 1)
+  return r ? r.left - v.contentDOM.getBoundingClientRect().left : undefined
+}
+// sideways while also going up or down: moves the column, the cursor goes as near to it as the row allows
+function slide(s, v, c, n) {
+  const r = v.coordsAtPos(c.head, c.assoc || 1)
+  if (!r || s.goal === undefined) return c
+  const box = v.contentDOM.getBoundingClientRect(), w = v.defaultCharacterWidth
+  const goal = Math.max(0, Math.min(box.width, s.goal + n * w))
+  const p = v.posAndSideAtCoords({ x: box.left + goal, y: (r.top + r.bottom) / 2 }, false)
+  const to = EditorSelection.cursor(p.pos, p.assoc)
+  // past the end of the row it only keeps the column it had, so turning back is never a wait
+  s.goal = n > 0 ? Math.max(s.goal, Math.min(goal, column(v, to) ?? goal)) : goal
+  return to
 }
 
 let spotTimer
