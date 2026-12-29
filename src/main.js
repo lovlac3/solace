@@ -115,11 +115,14 @@ async function remind() {
 }
 
 async function boot() {
+  window.stage = 'opening storage'
   const real = await store.openDB()
+  window.stage = 'reading projects'
   try {
     Object.assign(app.settings, await store.get('kv', 'settings'))
     await loadProjects()
   } catch (e) { console.error(e) }
+  window.stage = 'building the page'
   const s = app.settings
   cm.configure({
     system: s.system, wrap: s.wrap, spaces: s.spaces, tab: s.tab, onUpdate, onLine: () => openQuick(':'),
@@ -150,6 +153,7 @@ async function boot() {
     if (c && c.top < b.bottom + 300 && c.bottom > b.bottom - 4) v.dispatch({ effects: EditorView.scrollIntoView(v.state.selection.main.head, { y: 'nearest', yMargin: 24 }) })
   }, 40) })
 
+  window.stage = 'opening the project'
   if (!app.projects.length) {
     const p = await addProject('hello', HELLO)
     await openProject(p.id)
