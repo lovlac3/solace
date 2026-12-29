@@ -1,7 +1,7 @@
-import { EditorState, EditorSelection, Compartment, StateEffect, StateField } from '@codemirror/state'
+import { EditorState, EditorSelection, Compartment, StateEffect, StateField, countColumn } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter, highlightWhitespace, layer, RectangleMarker, Decoration, ViewPlugin, WidgetType, showTooltip } from '@codemirror/view'
 import { history, historyKeymap, defaultKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, indentOnInput, syntaxHighlighting, HighlightStyle, indentUnit, syntaxTree } from '@codemirror/language'
+import { bracketMatching, indentOnInput, syntaxHighlighting, HighlightStyle, indentUnit, getIndentUnit, syntaxTree } from '@codemirror/language'
 import { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap, acceptCompletion } from '@codemirror/autocomplete'
 import { tags as t } from '@lezer/highlight'
 import { javascript, jsxLanguage, tsxLanguage, typescriptLanguage, javascriptLanguage } from '@codemirror/lang-javascript'
@@ -17,6 +17,8 @@ import { StreamLanguage } from '@codemirror/language'
 import { shell } from '@codemirror/legacy-modes/mode/shell'
 import { lua } from './lua.js'
 import { ext } from './ui.js'
+import { free, ends, fillGap, freeKeys } from './free.js'
+export { free, ends }
 
 export const LANGS = {
   js: ['javascript', () => javascript({ jsx: true })], ts: ['typescript', () => javascript({ typescript: true })], tsx: ['tsx', () => javascript({ jsx: true, typescript: true })],
@@ -86,16 +88,19 @@ class Cur {
   }
 }
 const glow = v => 'cur' + (v === 2 ? ' g2' : v === 1 ? ' g1' : '')
-const cursorAt = (view, pos, assoc, cls, ms) =>
-  RectangleMarker.forRange(view, 'x', EditorSelection.cursor(pos, assoc)).slice(0, 1).map(m => new Cur(cls, m.left, m.top, m.height, ms))
+const spotAt = (view, pos, assoc) => RectangleMarker.forRange(view, 'x', EditorSelection.cursor(pos, assoc)).slice(0, 1)
+function cursorAt(view, c, assoc, cls, ms) {
+  const w = c.over * view.defaultCharacterWidth, start = c.down ? spotAt(view, view.state.doc.lineAt(c.pos).from, 1)[0] : null
+  return spotAt(view, c.pos, assoc).map(m => new Cur(cls, (start || m).left + w, m.top + c.down * view.defaultLineHeight, m.height, ms))
+}
 const moved = u => u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged || u.transactions.some(tr => tr.effects.some(e => e.is(redraw)))
 const cursors = layer({
   above: true, class: 'cm-curs',
   update: u => { if (u.docChanged && !u.transactions.some(tr => tr.annotation(gliding))) look.glide = 0; return moved(u) },
   markers(view) {
-    const s = view.state.selection.main
-    if (s.empty) return cursorAt(view, s.head, s.assoc, glow(Math.max(look.l, look.r)), look.glide)
-    return [...cursorAt(view, s.from, 1, glow(look.l), look.glide), ...cursorAt(view, s.to, -1, glow(look.r), look.glide)]
+    const { from, to, one } = ends(view.state)
+    if (one) return cursorAt(view, to, view.state.selection.main.assoc, glow(Math.max(look.l, look.r)), look.glide)
+    return [...cursorAt(view, from, 1, glow(look.l), look.glide), ...cursorAt(view, to, -1, glow(look.r), look.glide)]
   }
 })
 import { Annotation } from '@codemirror/state'
@@ -104,6 +109,36 @@ const selection = layer({
   above: false, class: 'cm-sels', update: moved,
   markers: view => view.state.selection.main.empty ? [] : RectangleMarker.forRange(view, 'sel', view.state.selection.main)
 })
+
+// ---- indent guides, one background per line so scrolling stays native
+
+const guide = []
+const guideOf = n => guide[n] ||= Decoration.line({ class: 'ig', attributes: { style: `--n:${n}` } })
+export function guideCount(state, line, unit = getIndentUnit(state)) {
+  const depth = l => { const w = /^[ \t]*/.exec(l.text)[0]; return w.length === l.length ? -1 : Math.ceil(countColumn(w, state.tabSize) / unit) }
+  const own = depth(line)
+  if (own >= 0) return own
+  // an empty line goes by the code around it
+  const look = d => {
+    for (let i = line.number + d, k = 0; i > 0 && i <= state.doc.lines && k < 50; i += d, k++) { const n = depth(state.doc.line(i)); if (n >= 0) return n }
+    return 0
+  }
+  const up = look(-1), down = look(1)
+  return up < down ? up + 1 : down
+}
+const guides = ViewPlugin.fromClass(class {
+  constructor(v) { this.decorations = this.build(v) }
+  update(u) { if (u.docChanged || u.viewportChanged || u.startState.facet(indentUnit) !== u.state.facet(indentUnit) || u.startState.tabSize !== u.state.tabSize) this.decorations = this.build(u.view) }
+  build(view) {
+    const { state } = view, unit = getIndentUnit(state), out = []
+    for (const { from, to } of view.visibleRanges) for (let p = from; p <= to;) {
+      const line = state.doc.lineAt(p), n = guideCount(state, line, unit)
+      if (n && out[out.length - 1]?.from !== line.from) out.push(guideOf(n).range(line.from))
+      p = line.to + 1
+    }
+    return Decoration.set(out)
+  }
+}, { decorations: v => v.decorations })
 
 // ---- search matches in view
 
@@ -207,7 +242,7 @@ const parts = {
   // not editable means android never offers its own keyboard or handles
   edit: () => EditorView.editable.of(cfg.system)
 }
-const indent = i => [indentUnit.of(i.unit), EditorState.tabSize.of(i.size)]
+const indent = i => [indentUnit.of(i.unit), EditorState.tabSize.of(i.size), EditorView.contentAttributes.of({ style: `--in:${i.size}` })]
 export const reconf = () => Object.keys(parts).map(k => C[k].reconfigure(parts[k]()))
 export const setLang = (view, id) => view.dispatch({ effects: C.lang.reconfigure(LANGS[id][1]()) })
 export const setIndent = (view, i) => view.dispatch({ effects: C.tab.reconfigure(indent(i)) })
@@ -243,10 +278,10 @@ export function makeState(path, text, lang, sel) {
       history(), indentOnInput(), bracketMatching(), closeBrackets(),
       autocompletion({ closeOnBlur: false, icons: false, maxRenderedOptions: 40, aboveCursor: false }),
       EditorState.languageData.of(() => [{ autocomplete: wordSource }]),
-      syntaxHighlighting(hl), selection, cursors, query, matches, problems, attrs,
+      syntaxHighlighting(hl), free, fillGap, selection, cursors, guides, query, matches, problems, attrs,
       C.lang.of(giant ? [] : LANGS[lang || langOf(path)][1]()),
       C.wrap.of(parts.wrap()), C.spaces.of(parts.spaces()), C.edit.of(parts.edit()), C.tab.of(indent(guessIndent(text))),
-      keymap.of([{ key: 'Tab', run: acceptCompletion }, ...closeBracketsKeymap, ...cfg.keys || [], ...defaultKeymap, ...historyKeymap, ...completionKeymap.filter(k => k.key !== 'Enter'), indentWithTab]),
+      keymap.of([{ key: 'Tab', run: acceptCompletion }, ...freeKeys, ...closeBracketsKeymap, ...cfg.keys || [], ...defaultKeymap, ...historyKeymap, ...completionKeymap.filter(k => k.key !== 'Enter'), indentWithTab]),
       EditorView.updateListener.of(u => cfg.onUpdate(u))
     ]
   })

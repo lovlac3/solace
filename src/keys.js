@@ -7,6 +7,7 @@ import { $, h, icon, pushLayer, setFieldMode, popup, menu, ask, toast, field } f
 import { app, on, emit, saveSettings, doUndo, doRedo, activeTab } from './app.js'
 import * as cm from './cm.js'
 import { makeSticks } from './sticks.js'
+import { ends, setFree, freeEnter, freeBack, backToText } from './free.js'
 
 export const inField = () => { const a = document.activeElement; return a && a.matches?.('input.fld') ? a : null }
 const usable = () => app.view && !$('#code').hidden
@@ -37,12 +38,13 @@ export function erase(word) {
     return
   }
   if (!usable()) return
+  if (freeBack(app.view, word)) return
   word ? deleteGroupBackward(app.view) : deleteBracketPair(app.view) || deleteCharBackward(app.view)
 }
 export function enter() {
   const f = inField()
   if (f) return f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
-  if (usable()) { closeCompletion(app.view); insertNewlineAndIndent(app.view) }
+  if (usable()) { closeCompletion(app.view); freeEnter(app.view) || insertNewlineAndIndent(app.view) }
 }
 function tab(back) {
   if (inField()) return type(' ')
@@ -52,8 +54,8 @@ function tab(back) {
   if (completionStatus(v.state) === 'active' && acceptCompletion(v)) return
   if (hasNextSnippetField(v.state)) return nextSnippetField(v)
   if (!v.state.selection.main.empty) return indentMore(v)
-  const line = v.state.doc.lineAt(v.state.selection.main.head), unit = v.state.facet(cm.indentUnit)
-  const col = v.state.selection.main.head - line.from
+  const { h: at } = ends(v.state), unit = v.state.facet(cm.indentUnit)
+  const col = (at.down ? 0 : at.pos - v.state.doc.lineAt(at.pos).from) + at.over
   type(unit === '\t' ? '\t' : ' '.repeat(unit.length - col % unit.length))
 }
 
@@ -71,7 +73,7 @@ export function step(way, extend = shift > 0) {
   let r
   if (!extend && !s.empty && !up) r = EditorSelection.cursor(fwd ? s.to : s.from)
   else {
-    r = up ? v.moveVertically(s, fwd) : v.moveByChar(s, fwd)
+    r = backToText(v, way) || (up ? v.moveVertically(s, fwd) : v.moveByChar(s, fwd))
     if (extend) r = EditorSelection.range(s.anchor, r.head, r.goalColumn)
   }
   cm.look.glide = 40
@@ -162,9 +164,14 @@ function key(cls, content, down, { repeat, hold, label } = {}) {
   return el
 }
 
-// tap moves a letter, sliding up or down on it moves by lines
+// tap moves a letter, sliding up or down on it moves by lines.
+// both held and dragged down together hides the sticks, up shows them
+let held = {}
+const mark = () => inField() || !usable() ? null : { selection: app.view.state.selection, effects: setFree.of(app.view.state.field(cm.free)) }
+const putBack = m => { if (m && usable() && m.selection.main.to <= app.view.state.doc.length) app.view.dispatch(m) }
 function arrowKey(way) {
   const el = h('div', { cls: 'k k-ar k-' + way, role: 'button', 'aria-label': way }, h('span', { cls: 'kf' }, icon('arrow', way)))
+  const far = way === 'left' ? 'right' : 'left'
   let id = null, t, y, now, before, reps
   const turn = w => {
     now = w
@@ -179,23 +186,49 @@ function arrowKey(way) {
     if (id !== null) return
     flushPending()
     id = e.pointerId; y = e.clientY; reps = 0
-    before = inField() || !usable() ? null : app.view.state.selection
+    before = mark()
     el.classList.add('dn')
-    turn(way)
+    const o = held[far], me = held[way] = { at: Date.now(), start: before, dy: 0, stop: () => { clearTimeout(t); delete el.dataset.w } }
+    // the second one waits, it's either a quick tap or the start of a drag with both
+    if (o) { o.stop(); o.two = me.two = me.late = true } else turn(way)
   })
   el.addEventListener('pointermove', e => {
     if (e.pointerId !== id) return
-    const d = e.clientY - y, w = d < -13 ? 'up' : d > 13 ? 'down' : Math.abs(d) < 7 ? way : now
+    const d = e.clientY - y, me = held[way], o = held[far]
+    me.dy = d
+    if (me.two) {
+      if (!o || me.done || Math.min(Math.abs(d), Math.abs(o.dy)) < 16 || d > 0 !== o.dy > 0) return
+      me.done = o.done = true
+      const [one, two] = me.late ? [o, me] : [me, o]
+      // the first letter it moved was only the start of the drag
+      putBack(two.at - one.at < 600 ? one.start : two.start)
+      return setSticks(d < 0)
+    }
+    const w = d < -13 ? 'up' : d > 13 ? 'down' : Math.abs(d) < 7 ? way : now
     if (w === now) return
     // the first letter it moved was only the start of the slide
-    if (before && !reps && usable() && before.main.head <= app.view.state.doc.length) app.view.dispatch({ selection: before })
+    if (!reps) putBack(before)
     before = null
     turn(w)
   })
-  const end = e => { if (e.pointerId !== id) return; clearTimeout(t); id = null; el.classList.remove('dn'); delete el.dataset.w; if (shift === 1) setShift(0) }
-  el.addEventListener('pointerup', end)
-  el.addEventListener('pointercancel', end)
+  const end = (e, gone) => {
+    if (e.pointerId !== id) return
+    const me = held[way]
+    clearTimeout(t); id = null; el.classList.remove('dn'); delete el.dataset.w; delete held[way]
+    if (me?.late && !me.done && !gone && Math.abs(me.dy) < 10) step(way)
+    if (shift === 1) setShift(0)
+  }
+  el.addEventListener('pointerup', e => end(e))
+  el.addEventListener('pointercancel', e => end(e, true))
   return el
+}
+export function setSticks(v) {
+  if (app.settings.sticks === v) return
+  app.settings.sticks = v
+  saveSettings()
+  sticks.letGo()
+  document.body.classList.toggle('nost', !v)
+  sizeKeys()
 }
 
 function fillStrip() {
@@ -229,7 +262,7 @@ function symKey(label, run, cls = '') {
 export function buildKeys() {
   const s = app.settings
   box = $('#kb')
-  letters = []; pending = null; shift = 0
+  letters = []; pending = null; shift = 0; held = {}
   const mini = s.system || s.kbMini
   box.className = (mini ? 'mini' : 'full') + (s.kbOpen || forced ? '' : ' shut') + (s.system ? ' sys' : '')
   strip = h('div', { cls: 'strip' })
@@ -261,12 +294,15 @@ function tapShift() {
   setShift(shift === 2 ? 0 : quick && shift === 1 ? 2 : shift ? 0 : 1)
 }
 export const heightMax = () => Math.min(430, Math.max(150, Math.round(innerHeight * (innerHeight < 480 ? 0.48 : 0.6))))
+let saved = 0
 function sizeKeys() {
   const s = app.settings, H = Math.min(heightMax(), Math.max(200, s.kbH))
   // a third goes to the sticks, the rest is 3 letter rows and 2 slightly shorter symbol rows
-  const b = Math.min(84, (H - 8) * 0.33), u = (H - 8 - b) / (3 + 2 * 0.86)
+  const b = Math.min(84, (H - 8) * 0.33), u = (H - 8 - b) / (3 + 2 * 0.86), row = s.sticks ? b : 30
+  // without the sticks the last row is only as tall as space
+  saved = b - row
   box.style.setProperty('--u', (s.system || s.kbMini ? 44 : u) + 'px')
-  box.style.setProperty('--b', b + 'px')
+  box.style.setProperty('--b', row + 'px')
   emit('kb')
 }
 function place() {
@@ -285,7 +321,7 @@ function watchHandle() {
   box.addEventListener('pointerdown', e => {
     if (app.settings.system || id !== null || e.clientY - box.getBoundingClientRect().top > 11) return
     e.preventDefault(); e.stopPropagation()
-    id = e.pointerId; y0 = e.clientY; h0 = box.offsetHeight; moved = false
+    id = e.pointerId; y0 = e.clientY; h0 = box.offsetHeight + (box.classList.contains('full') ? saved : 0); moved = false
     try { box.setPointerCapture(id) } catch (x) {}
   }, true)
   box.addEventListener('pointermove', e => {
@@ -347,6 +383,7 @@ export function initKeys() {
   cm.configure({ system: s.system })
   setFieldMode(s.system ? 'text' : 'none')
   document.body.classList.toggle('sys', s.system)
+  document.body.classList.toggle('nost', !s.sticks)
   buildKeys()
   watchHandle()
   shownChanged()

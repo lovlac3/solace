@@ -11,7 +11,7 @@ export const app = {
   projects: [], project: null, files: new Map(), tabs: [], active: null, recent: [], open: new Set(), view: null,
   settings: {
     theme: 'monokai', accent: '#7aa7d9', text: 13, sizes: {}, row: 24, wrap: true, spaces: false, tab: 2, autoclose: true,
-    stick: 100, kbH: 222, kbMini: false, system: false, kbOpen: true, symbols: {}, snippets: [], uses: {}, lastProject: null, remind: true, loops: true
+    stick: 100, kbH: 222, kbMini: false, sticks: true, system: false, kbOpen: true, symbols: {}, snippets: [], uses: {}, lastProject: null, remind: true, loops: true
   }
 }
 const subs = {}

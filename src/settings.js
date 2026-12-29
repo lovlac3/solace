@@ -1,7 +1,7 @@
 import { $, h, field, icon, btn, pushLayer, popup, menu, toast } from './ui.js'
 import { app, saveSettings } from './app.js'
 import * as cm from './cm.js'
-import { buildKeys, setSystem, editSymbols } from './keys.js'
+import { buildKeys, setSystem, setSticks, editSymbols } from './keys.js'
 import { exportZip } from './drawer.js'
 import { PARTS, LOW, HIGH, size, nudge } from './sizes.js'
 
@@ -89,6 +89,7 @@ const sections = () => [
     ['indent for new files', num('tab', 2, 8, 2), 'files that already have code keep their own']
   ]],
   ['keyboard', [
+    ['joysticks', flip('sticks', setSticks), 'or drag both arrow keys down to hide them, up to show them'],
     ['stick sensitivity', num('stick', 30, 250, 10, '%')],
     ['android keyboard', flip('system', setSystem), 'for swipe typing, emoji and voice'],
     ['symbols and snippets', h('button', { cls: 'dd', onclick: editSymbols }, 'edit')],

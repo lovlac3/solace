@@ -6,6 +6,7 @@ import { toggleComment, copyLineDown, deleteLine } from '@codemirror/commands'
 import { $, h, iconPath, toast } from './ui.js'
 import { app } from './app.js'
 import { gliding, look, redraw } from './cm.js'
+import { free, ends, same, spread, byRow, byCol, xOf, maxX, reveal } from './free.js'
 import { inField, step, type } from './keys.js'
 
 const R = 30, DEAD = 0.14, WHEEL_IN = 46, WHEEL_OUT = 128
@@ -68,15 +69,15 @@ function push(s) {
   s.ax = s.ay = 0
   order.push(s.side)
   if (usable() && !inField()) {
-    const v = app.view, sel = v.state.selection.main, o = other(s)
+    const v = app.view, sel = ends(v.state), o = other(s)
     if (o.pushing && o.end === 'both') {
       // second stick joins in, so the one cursor becomes two ends
-      if (sel.empty) { o.end = o.side === 'l' ? 'a' : 'b'; s.end = o.end === 'a' ? 'b' : 'a' } else s.end = 'both'
+      if (sel.one) { o.end = o.side === 'l' ? 'a' : 'b'; s.end = o.end === 'a' ? 'b' : 'a' } else s.end = 'both'
     } else if (o.pushing) s.end = o.end === 'a' ? 'b' : 'a'
-    else if (sel.empty) s.end = 'both'
+    else if (sel.one) s.end = 'both'
     else {
       // anchor is always the left end when a push starts
-      if (sel.anchor > sel.head) v.dispatch({ selection: EditorSelection.range(sel.from, sel.to) })
+      if (sel.a !== sel.from) v.dispatch(spread(sel.from, sel.to))
       s.end = s.side === 'l' ? 'a' : 'b'
     }
   }
@@ -88,7 +89,7 @@ function release(s) {
   s.end = null
   order = order.filter(x => x !== s.side)
   const o = other(s)
-  if (o.pushing && usable() && app.view.state.selection.main.empty) o.end = 'both'
+  if (o.pushing && usable() && ends(app.view.state).one) o.end = 'both'
   lights()
   if (!order.length) hideSpot()
 }
@@ -99,12 +100,11 @@ function lights() {
     st[k].el.classList.toggle('g1', v === 1)
   }
   let l = 0, r = 0
-  const sel = app.view?.state.selection.main
+  const sel = app.view && ends(app.view.state)
   order.forEach((k, i) => {
     const v = i ? 1 : 2, e = st[k].end
     if (e === 'both') { l = Math.max(l, v); r = Math.max(r, v) } else if (sel) {
-      const pos = e === 'a' ? sel.anchor : sel.head
-      if (pos === sel.from && (pos !== sel.to || e === 'a')) l = v; else r = v
+      if ((e === 'a' ? sel.a : sel.h) === sel.from) l = v; else r = v
     }
   })
   if (look.l !== l || look.r !== r) {
@@ -135,57 +135,37 @@ function drive(s, dt) {
   s.ax -= nx; s.ay -= ny
   if (inField()) { for (let i = 0; i < Math.abs(nx); i++) step(nx > 0 ? 'right' : 'left', false); return }
   if (!usable() || !s.end) return
-  const v = app.view, sel = v.state.selection.main
-  const from = s.end === 'a' ? sel.anchor : sel.head
-  // the column to come back to after a short or empty row, kept until something else moves the cursor
-  if (s.at !== from || s.doc !== v.state.doc) s.goal = s.assoc = undefined
-  let c = EditorSelection.cursor(from, s.assoc || 0, undefined, s.goal)
+  const v = app.view, e = ends(v.state), from = s.end === 'a' ? e.a : e.h
+  // the column to come back to after a row it doesn't fit on, kept until something else moves the cursor
+  if (!same(s.at, from) || s.doc !== v.state.doc) s.goal = s.assoc = undefined
+  let c = { ...from, assoc: s.assoc || 0 }
   if (y) {
-    if (x) s.goal ??= column(v, c)
-    for (let i = 0; i < Math.abs(ny); i++) {
-      const n = v.moveVertically(EditorSelection.cursor(c.head, c.assoc, undefined, s.goal), ny > 0)
-      // no goal means it ran out of rows, a slanted push slides along the edge then
-      if (n.goalColumn === undefined) { if (!x) c = n; break }
-      c = n
-      s.goal = n.goalColumn
-    }
-    if (nx) c = slide(s, v, c, nx)
+    s.goal ??= xOf(v, c)
+    // scrolled away from, so it has to be on screen first
+    if (s.goal === undefined) return v.dispatch({ effects: EditorView.scrollIntoView(c.pos, { y: 'center' }) })
+    if (nx) s.goal = Math.max(0, Math.min(maxX(v), s.goal + nx * v.defaultCharacterWidth))
+    c = byRow(v, c, ny, s.goal)
   } else {
-    for (let i = 0; i < Math.abs(nx); i++) c = v.moveByChar(c, nx > 0)
+    c = byCol(v, c, nx)
     s.goal = undefined
   }
   s.assoc = c.assoc
-  s.at = c.head
+  s.at = c
   s.doc = v.state.doc
   look.glide = Math.round(130 - 115 * p)
-  const next = s.end === 'both' ? c : s.end === 'a' ? EditorSelection.range(c.head, sel.head) : EditorSelection.range(sel.anchor, c.head)
-  if (s.end === 'both' || c.head !== (s.end === 'a' ? sel.anchor : sel.head))
-    v.dispatch({ selection: next, userEvent: 'select', annotations: gliding.of(true), effects: EditorView.scrollIntoView(c.head, { y: 'nearest', yMargin: 36, xMargin: 30 }) })
+  if (!same(c, from)) {
+    const { selection, effects } = spread(s.end === 'b' ? e.a : c, s.end === 'a' ? e.h : c), out = c.over || c.down
+    v.dispatch({ selection, userEvent: 'select', annotations: gliding.of(true), effects: out ? effects : [effects, EditorView.scrollIntoView(c.pos, { y: 'nearest', yMargin: 36, xMargin: 30 })] })
+    if (out) reveal(v, c)
+  }
   lights()
-  showSpot(s, c.head)
-}
-
-const column = (v, c) => {
-  const r = v.coordsAtPos(c.head, c.assoc || 1)
-  return r ? r.left - v.contentDOM.getBoundingClientRect().left : undefined
-}
-// sideways while also going up or down: moves the column, the cursor goes as near to it as the row allows
-function slide(s, v, c, n) {
-  const r = v.coordsAtPos(c.head, c.assoc || 1)
-  if (!r || s.goal === undefined) return c
-  const box = v.contentDOM.getBoundingClientRect(), w = v.defaultCharacterWidth
-  const goal = Math.max(0, Math.min(box.width, s.goal + n * w))
-  const p = v.posAndSideAtCoords({ x: box.left + goal, y: (r.top + r.bottom) / 2 }, false)
-  const to = EditorSelection.cursor(p.pos, p.assoc)
-  // past the end of the row it only keeps the column it had, so turning back is never a wait
-  s.goal = n > 0 ? Math.max(s.goal, Math.min(goal, column(v, to) ?? goal)) : goal
-  return to
+  showSpot(s, c)
 }
 
 let spotTimer
-function showSpot(s, pos) {
-  const line = app.view.state.doc.lineAt(pos)
-  tag.textContent = `${line.number}:${pos - line.from + 1}`
+function showSpot(s, c) {
+  const line = app.view.state.doc.lineAt(c.pos)
+  tag.textContent = `${line.number + c.down}:${(c.down ? 0 : c.pos - line.from) + c.over + 1}`
   const r = s.el.getBoundingClientRect()
   tag.style.top = r.top - 26 + 'px'
   tag.style.left = s.side === 'l' ? r.left + 'px' : ''
@@ -198,6 +178,7 @@ function hideSpot() { clearTimeout(spotTimer); spotTimer = setTimeout(() => tag.
 export function selectWord(pos) {
   if (!usable() || inField()) return
   const v = app.view, at = pos ?? v.state.selection.main.head
+  if (pos === undefined && v.state.field(free)) return
   const w = v.state.wordAt(at) || (at > 0 && v.state.wordAt(at - 1))
   if (w) v.dispatch({ selection: EditorSelection.range(w.from, w.to), userEvent: 'select' })
 }

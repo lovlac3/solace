@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url'
 const root = process.env.ROOT || fileURLToPath(new URL('..', import.meta.url))
 const src = `export * from './src/lint.js'; export { fuzzy } from './src/quick.js'; export { buildRe, putIn } from './src/find.js'; export { readZip, makeZip, decode, mime } from './src/store.js'
 export { app, newPath, clash } from './src/app.js'; export { resolve, moduleText, build, guardLoops } from './src/preview.js'; export { isGiant, guessIndent, langOf, GIANT } from './src/cm.js'; export { lua } from './src/lua.js'
-export { ago, base, dir, ext } from './src/ui.js'; export * from './src/sizes.js'; export { symbolsFor } from './src/keys.js'; export { EditorState } from '@codemirror/state'; export { getIndentation, ensureSyntaxTree } from '@codemirror/language'`
+export { ago, base, dir, ext } from './src/ui.js'; export * from './src/sizes.js'; export { symbolsFor } from './src/keys.js'; export * from './src/free.js'; export { guideCount } from './src/cm.js'; export { EditorState } from '@codemirror/state'; export { history, undo } from '@codemirror/commands'; export { getIndentation, ensureSyntaxTree, indentUnit } from '@codemirror/language'`
 const out = await build({ stdin: { contents: src, resolveDir: root }, bundle: true, format: 'esm', write: false, plugins: [inline], define: { __TEST__: 'false', __ONEFILE__: 'false' }, logLevel: 'silent' })
 globalThis.location = { pathname: '/' }
 const m = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
@@ -31,6 +31,30 @@ t('one global size, titles never the small ones, separate sizes ride along', () 
   Object.assign(s, was)
   const old = { uiSize: 15, font: 10 }; m.oldSizes(old); eq([old.sizes.tabs, old.sizes.title, old.sizes.code, old.sizes.key, old.uiSize, old.font], [2, 2, -3, undefined, undefined, undefined])
   const now = { text: 9, sizes: { ui: 1 } }; m.oldSizes(now); eq(now, { text: 9, sizes: { ui: 1 } })
+})
+
+const freeState = (doc, c, unit = '  ') => {
+  const s = m.EditorState.create({ doc, extensions: [m.free, m.fillGap, m.history(), m.indentUnit.of(unit), m.EditorState.tabSize.of(unit === '\t' ? 4 : unit.length)] })
+  return s.update(m.spread(c, c)).state
+}
+const put = (s, text, userEvent = 'input.type') => s.update(s.replaceSelection(text), { userEvent }).state
+t('typing out in the open fills up to the cursor, as one undo', () => {
+  const run = (doc, c, unit, text = 'x') => { const s = put(freeState(doc, c, unit), text); return [s.doc.toString(), s.selection.main.head, s.field(m.free)] }
+  eq(run('ab\ncd', { pos: 2, over: 3, down: 0 }), ['ab   x\ncd', 6, null]); eq(run('', { pos: 0, over: 2, down: 0 }), ['  x', 3, null])
+  eq(run('ab', { pos: 2, over: 2, down: 2 }), ['ab\n\n  x', 7, null]); eq(run('ab', { pos: 2, over: 0, down: 1 }, '  ', 'q\nr'), ['ab\nq\nr', 6, null]); eq(run('ab', { pos: 2, over: 0, down: 0 }), ['abx', 3, null])
+  eq(run('\ta\n\t\n', { pos: 4, over: 6, down: 0 }, '\t')[0], '\ta\n\t\t  x\n'); eq(run('\ta', { pos: 2, over: 5, down: 0 }, '\t')[0], '\ta     x'); eq(run('a', { pos: 1, over: 9, down: 1 }, '\t')[0], 'a\n\t\t x')
+  let s = put(put(freeState('ab', { pos: 2, over: 4, down: 1 }), 'h'), 'i'); eq(s.doc.toString(), 'ab\n    hi'); m.undo({ state: s, dispatch: tr => { s = tr.state } }); eq(s.doc.toString(), 'ab')
+  s = freeState('ab', { pos: 2, over: 4, down: 0 }); eq(s.update({ changes: { from: 0, insert: 'z' } }).state.doc.toString(), 'zab'); eq(s.update({ changes: { from: 0, insert: 'z' }, userEvent: 'input.type' }).state.doc.toString(), 'zab'); eq(s.update({ changes: { from: 1, to: 2 }, userEvent: 'delete.backward' }).state.doc.toString(), 'a')
+})
+t('two ends out in the open stay in order, moving anywhere real drops it', () => {
+  let s = m.EditorState.create({ doc: 'ab\ncd', extensions: [m.free, m.fillGap] }); const a = { pos: 2, over: 5, down: 0 }, b = { pos: 2, over: 1, down: 0 }
+  s = s.update(m.spread(a, b)).state; let e = m.ends(s); eq([e.one, e.from.over, e.to.over, e.from === e.h], [false, 1, 5, true]); eq(put(s, 'x').doc.toString(), 'ab x\ncd')
+  s = s.update(m.spread(a, { pos: 5, over: 0, down: 0 })).state; eq(put(s, 'x').doc.toString(), 'ab     x'); eq(s.sliceDoc(s.selection.main.from, s.selection.main.to), '\ncd')
+  s = s.update({ selection: { anchor: 2 } }).state; e = m.ends(s); eq([e.one, e.h.over, s.field(m.free)], [true, 0, null])
+})
+t('indent guides follow the code, empty lines too', () => {
+  const g = (doc, unit = '  ') => { const s = m.EditorState.create({ doc, extensions: [m.indentUnit.of(unit), m.EditorState.tabSize.of(4)] }); return Array.from({ length: s.doc.lines }, (_, i) => m.guideCount(s, s.doc.line(i + 1))) }
+  eq(g('a {\n  b {\n    c\n  }\n}'), [0, 1, 2, 1, 0]); eq(g('a {\n\n  b\n\n  c\n   \n}\n\nd'), [0, 1, 1, 1, 1, 0, 0, 0, 0]); eq(g('\ta\n\t\tb\n    c\n\t  d', '\t'), [1, 2, 1, 2]); eq(g('   a'), [2]); eq(g('\n\n'), [0, 0, 0])
 })
 
 t('json agrees with JSON.parse on thousands of random broken files', () => {

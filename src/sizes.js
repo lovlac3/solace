@@ -20,10 +20,10 @@ export const PARTS = {
   found: ['search results', 12, .8, 1],
   log: ['console', 12, .8, 1],
   peek: ['file peek', 11, .6, 1],
-  key: ['letter keys', 18, .8, .4],
-  hint: ['key corners', 9, .5, .4],
-  sym: ['symbol keys', 19, .8, .4],
-  snip: ['snippet keys', 12, .8, .5],
+  key: ['letter keys', 14, .8, .4],
+  hint: ['key corners', 8, .5, .4],
+  sym: ['symbol keys', 13, .8, .4],
+  snip: ['snippet keys', 11, .8, .5],
   stick: ['joystick labels', 12, .6, .6]
 }
 export const least = k => k === 'hint' || k === 'badge' ? 4 : LOW

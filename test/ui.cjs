@@ -256,9 +256,76 @@ test('the stick keeps its column through empty and blank rows', async t => {
   await t.setDoc(doc, doc.length - 7);[, c] = await push(-14, -20, line('<= 2')); ok(c > 10 && c < 25, c)
   await t.setDoc(doc, 20); let n; [n, c] = await push(0, 18, line('>= 3')); eq([n, c], [3, 0]);[n, c] = await push(0, 18, line('>= 6')); eq(c, 20)
 })
-test('a slanted push slides along the first and last row', async t => {
+test('a slanted push slides along the first row', async t => {
   const l = 'x'.repeat(32), [x, y] = await t.mid('.stick.r')
-  for (const [from, dy] of [[5, -20], [38, 20]]) { await t.setDoc(l + '\n' + l, from); await t.T.down(1, x, y); await t.T.move(1, x + 14, y + dy); await t.wait(700); await t.T.up(1); const [a] = await t.sel(), c = a % 33; ok((a < 33) === (dy < 0) && c > 7 && c < 30, a) }
+  for (const [from, dy] of [[5, -20]]) { await t.setDoc(l + '\n' + l, from); await t.T.down(1, x, y); await t.T.move(1, x + 14, y + dy); await t.wait(700); await t.T.up(1); const [a] = await t.sel(), c = a % 33; ok((a < 33) === (dy < 0) && c > 7 && c < 30, a) }
+})
+// where the drawn cursor is, in columns and rows from the first letter, and the real one
+const spot = t => t.p.evaluate(() => {
+  const v = __t.app.view, e = __t.cm.ends(v.state), c = document.querySelector('.cur').getBoundingClientRect(), z = v.coordsAtPos(0, 1), w = v.defaultCharacterWidth
+  return { col: +((c.left + 1 - z.left) / w).toFixed(2), row: +((c.top - z.top) / v.defaultLineHeight).toFixed(1), over: e.h.over, down: e.h.down, pos: e.h.pos }
+})
+const drag = async (t, side, dx, dy, ms) => { const [x, y] = await t.mid('.stick.' + side); await t.T.down(1, x, y); await t.T.move(1, x + dx, y + dy); await t.wait(ms); await t.T.up(1); await t.wait(180) }
+test('stick goes past the end of a line and types there, one undo', async t => {
+  await t.setDoc('ab\ncd', 2); await drag(t, 'r', 24, 0, 350); const s = await spot(t); ok(s.over > 3 && s.down === 0 && s.pos === 2, JSON.stringify(s)); eq([s.col, s.row], [2 + s.over, 0]); eq(await t.text(), 'ab\ncd')
+  await t.key('x'); await t.key('y'); eq(await t.text(), 'ab' + ' '.repeat(s.over) + 'xy\ncd'); await t.wait(50); eq((await spot(t)).col, 4 + s.over); await t.tap('.k-un'); eq(await t.text(), 'ab\ncd')
+})
+test('stick goes left and right only on its own line', async t => {
+  await t.setDoc('abc\nabc\nabc', 5); await drag(t, 'l', -29, 0, 500); eq((await spot(t)).pos, 4); await drag(t, 'l', 29, 0, 2200); const s = await spot(t); eq([s.pos, s.row], [7, 1]); ok(s.over > 25, s.over)
+  ok(await t.p.evaluate(() => document.querySelector('.cur').getBoundingClientRect().right <= innerWidth)); await t.key('z'); eq((await t.text()).split('\n').map(l => l.length), [3, 4 + s.over, 3]); eq(await t.p.evaluate(() => __t.app.view.contentHeight < 200 && __t.app.view.lineBlockAt(4).height < 25), true, 'a letter at the edge wrapped')
+})
+test('stick goes below the last line, letters land on that row', async t => {
+  await t.setDoc('abcdef\nabcdef', 11); await drag(t, 'r', 0, 26, 400); const s = await spot(t); ok(s.down > 1, JSON.stringify(s)); eq([s.col, s.row, s.over], [4, 1 + s.down, 4]); eq(await t.text(), 'abcdef\nabcdef')
+  await t.key('q'); eq(await t.text(), 'abcdef\nabcdef' + '\n'.repeat(s.down) + '    q'); await t.tap('.k-un'); eq(await t.text(), 'abcdef\nabcdef')
+  await t.setDoc('abcdef\nabcdef', 11); await drag(t, 'r', 0, 26, 400); await drag(t, 'r', 0, -26, 900); const u = await spot(t); eq([u.col, u.row, u.pos], [4, 0, 4])
+  await t.setDoc('ab', 1); await drag(t, 'r', 0, 26, 300); const d = (await spot(t)).down; await t.tap('.k-en'); eq(await t.text(), 'ab' + '\n'.repeat(d + 1)); eq(await t.sel(), [3 + d, 3 + d])
+})
+test('stick never lands between two letters', async t => {
+  await t.setDoc('abcdefghij\n\twide\n漢字漢字 x\n🙂🙂 y\n\nabcdefghijkl', 7); const [x, y] = await t.mid('.stick.r'), seen = []
+  await t.T.down(1, x, y); for (let i = 0; i < 24; i++) { await t.T.move(1, x + [9, -7, 4][i % 3], y + (i < 12 ? 16 : -16)); await t.wait(90); seen.push(await t.p.evaluate(() => { const v = __t.app.view, c = __t.cm.ends(v.state).h, l = v.state.doc.lineAt(c.pos), code = l.text.charCodeAt(c.pos - l.from); return [(c.over || c.down) && c.pos !== l.to, code >= 0xdc00 && code < 0xe000, Number.isInteger(c.over)] })) }
+  await t.T.up(1); for (const s of seen) eq([!!s[0], s[1], s[2]], [false, false, true])
+})
+test('a long wrapped line: the stick runs through its rows, then out past the end', async t => {
+  await t.setDoc('x'.repeat(60) + '\nq', 36); await drag(t, 'r', 24, 0, 700); const a = await spot(t); ok(a.pos > 42 && a.row === 1 && !a.over, JSON.stringify(a)); await t.at(58); await drag(t, 'r', 24, 0, 500); const b = await spot(t); ok(b.pos === 60 && b.over > 2 && b.row === 1, JSON.stringify(b))
+})
+test('without wrap the page follows the cursor out', async t => {
+  await t.p.evaluate(() => { __t.app.settings.wrap = false; __t.cm.configure({ wrap: false }); __t.app.view.dispatch({ effects: __t.cm.reconf() }) }); await t.setDoc('x'.repeat(120) + '\nab', 123); await t.wait(100); await drag(t, 'r', 29, 0, 1800); const s = await spot(t); ok(s.over > 45, s.over)
+  const [l, r, w] = await t.p.evaluate(() => { const c = document.querySelector('.cur').getBoundingClientRect(); return [c.left, c.right, __t.app.view.scrollDOM.scrollLeft] }); ok(l > 30 && r < 360 && w > 50, [l, r, w]); await drag(t, 'r', -29, 0, 3000); eq((await spot(t)).pos, 121); eq(await t.p.evaluate(() => __t.app.view.scrollDOM.scrollLeft), 0)
+})
+test('arrows and backspace come back to the text from out there', async t => {
+  const out = async (doc, at, dx, dy) => { await t.setDoc(doc, at); await drag(t, 'r', dx, dy, 350); return spot(t) }
+  let s = await out('ab\ncdefghijklmnop', 2, 22, 0); ok(s.over > 1); await t.tap('.k-left'); eq([await t.sel(), (await spot(t)).over], [[2, 2], 0]); await t.tap('.k-left'); eq(await t.sel(), [1, 1])
+  await out('ab\ncd', 2, 22, 0); await t.tap('.k-right'); eq(await t.sel(), [3, 3])
+  s = await out('ab\n' + 'c'.repeat(38), 2, 22, 0); await t.p.evaluate(() => __t.step('down')); eq(await t.sel(), [5 + s.over, 5 + s.over]); await t.p.evaluate(() => __t.step('up')); eq(await t.sel(), [2, 2])
+  await out('abcd\nabcd', 7, 0, 26); await t.p.evaluate(() => __t.step('up')); eq(await t.sel(), [7, 7]); s = await out('ab', 2, 0, 26); await t.tap('.k-left'); eq([await t.sel(), (await spot(t)).down], [[2, 2], 0])
+  s = await out('ab\ncd', 2, 22, 0); await t.tap('.k-bs'); eq([await t.text(), (await spot(t)).over], ['ab\ncd', s.over - 1]); for (let i = 0; i < s.over; i++) await t.tap('.k-bs'); eq(await t.text(), 'a\ncd')
+  await out('ab\ncd', 2, 22, 0); const e = (await spot(t)).over; await t.sym('('); eq(await t.text(), 'ab' + ' '.repeat(e) + '()\ncd'); await out('ab\ncd', 2, 22, 0); await t.tap('.k-tab'); eq((await t.text()).split('\n')[0].length % 2, 0)
+})
+test('selecting from out there takes only real text', async t => {
+  await t.setDoc('ab\ncdef\ngh', 2); await drag(t, 'l', 22, 0, 350); const [lx, ly] = await t.mid('.stick.l'), [rx, ry] = await t.mid('.stick.r'); await t.T.down(1, lx, ly); await t.T.move(1, lx + 6.5, ly); await t.T.down(2, rx, ry); await t.T.move(2, rx, ry + 20); await t.wait(400); await t.T.up(2); await t.T.up(1); await t.wait(150)
+  eq(await t.p.locator('.cur').count(), 2); const [a, b] = await t.sel(); ok(a === 2 && b >= 7, [a, b]); await t.cmd('copy'); eq(await t.p.evaluate(() => navigator.clipboard.readText()), 'ab\ncdef\ngh'.slice(a, b))
+})
+test('both arrows dragged down hide the sticks, up brings them back, cursor stays', async t => {
+  await t.setDoc('abcd\nabcd\nabcd', 7); const both = async (d, first = 0) => { const [ax, ay] = await t.mid('.k-left'), [bx, by] = await t.mid('.k-right'); await t.T.down(1, ax, ay); if (first) await t.wait(first); await t.T.down(2, bx, by); for (let i = 1; i <= 4; i++) { await t.T.move(1, ax, ay + d * i / 4); await t.T.move(2, bx, by + d * i / 4) } await t.wait(450); await t.T.up(1); await t.T.up(2); await t.wait(60) }
+  const box = q => t.p.locator(q).first().boundingBox(), look = async () => [await t.p.locator('.stick:visible').count(), Math.round((await box('#kb')).height), await t.sel()], q0 = await box('[data-k=q]'), [, h0] = await look()
+  await both(26, 60); const [n, h1, sel] = await look(); eq([n, sel], [0, [7, 7]]); ok(h0 - h1 >= 38, [h0, h1]); eq((await box('[data-k=q]')).height, q0.height); const sp = await box('.k-sp'), kb = await box('#kb'); ok(kb.y + kb.height - sp.y - sp.height <= 2 && sp.width > 200, 'still wasted'); eq(await t.p.evaluate(() => Object.keys(document.querySelector('.k-left').dataset)), [])
+  await t.wait(300); await t.p.reload(); await t.ready(); eq((await look()).slice(0, 2), [0, h1]); await t.at(7); await both(26); eq((await look())[0], 0); await both(-26); eq(await look(), [2, h0, [7, 7]])
+  await t.key('x'); await t.tap('.k-left'); eq(await t.sel(), [7, 7])
+})
+test('two arrows without a drag together are still just arrows', async t => {
+  await t.setDoc('x'.repeat(30), 10); const [ax, ay] = await t.mid('.k-left'), [bx, by] = await t.mid('.k-right'); await t.T.down(1, ax, ay); await t.T.down(2, bx, by); await t.T.up(1); await t.T.up(2); eq(await t.sel(), [10, 10]); await t.T.down(1, ax, ay); await t.T.down(2, bx, by); await t.T.move(1, ax, ay + 26); await t.T.move(2, bx, by - 26); await t.wait(400); await t.T.up(1); await t.T.up(2); eq(await t.p.locator('.stick:visible').count(), 2); eq(await t.sel(), [9, 9])
+})
+test('sticks can be switched back on in settings, and resizing without them does not jump', async t => {
+  await t.p.evaluate(() => { __t.app.settings.sticks = false }); await t.cmd('settings'); const sw = t.p.locator('#settings .sr', { hasText: 'joysticks' }).locator('button').first(); eq(await sw.getAttribute('aria-checked'), 'false'); await sw.click(); await t.p.goBack(); await t.wait(80); eq(await t.p.locator('.stick:visible').count(), 2)
+  await t.cmd('settings'); await sw.click(); await t.p.goBack(); await t.wait(80); const h = () => t.p.evaluate(() => document.querySelector('#kb').offsetHeight), a = await h(), [x, y] = await t.mid('.handle'); await t.T.down(1, x, y); await t.T.move(1, x, y - 10); await t.T.up(1); ok(Math.abs(await h() - a - 10) < 5, [a, await h()])
+})
+test('android keyboard types out there too', async t => {
+  await t.setDoc('ab\ncd', 2); await android(t); await t.at(2); await drag(t, 'r', 22, 0, 350); const s = await spot(t); ok(s.over > 1); await t.p.keyboard.type('hey'); eq(await t.text(), 'ab' + ' '.repeat(s.over) + 'hey\ncd')
+  await t.setDoc('ab\ncd', 2); await drag(t, 'r', 22, 0, 350); const o = (await spot(t)).over; for (const x of ['h', 'he', 'hey']) await t.cdp.send('Input.imeSetComposition', { text: x, selectionStart: x.length, selectionEnd: x.length }); await t.cdp.send('Input.insertText', { text: 'hey' }); await t.wait(80); eq(await t.text(), 'ab' + ' '.repeat(o) + 'hey\ncd')
+})
+test('indent guides sit on the letter columns and stay off wrapped rows', async t => {
+  await t.setDoc('a {\n  b {\n    c\n\n  }\n}'); const g = await t.p.evaluate(() => [...document.querySelectorAll('.cm-line')].map(e => { const s = getComputedStyle(e); return e.classList.contains('ig') ? [+e.style.getPropertyValue('--n'), parseFloat(s.backgroundSize), parseFloat(s.backgroundPositionX)] : 0 })), w = await t.p.evaluate(() => __t.app.view.defaultCharacterWidth)
+  eq(g.map(x => x && x[0]), [0, 1, 2, 2, 1, 0]); ok(Math.abs(g[2][1] - 2 * w - 1) < .1, [g[2], w]); eq(g[2][2], 4)
 })
 test('position tag shows while moving then goes', async t => { await t.setDoc('x'.repeat(50)); const [x, y] = await t.mid('.stick.r'); await t.T.down(1, x, y); await t.T.move(1, x + 25, y); await t.wait(250); ok(/^1:\d+$/.test(await t.p.locator('#spot').textContent())); ok(await t.p.evaluate(() => document.querySelector('#spot').className === 'on')); await t.T.up(1); await t.wait(700); ok(await t.p.evaluate(() => document.querySelector('#spot').className === '')) })
 test('double tap selects a word, hold opens the wheel, middle cancels', async t => {
