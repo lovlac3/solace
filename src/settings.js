@@ -80,7 +80,7 @@ const sections = () => [
     ['stick sensitivity', num('stick', 30, 250, 10, '%')],
     ['android keyboard', flip('system', setSystem), 'for swipe typing, emoji and voice'],
     ['symbols and snippets', h('button', { cls: 'dd', onclick: editSymbols }, 'edit')],
-    ['keyboard height', h('button', { cls: 'dd', onclick: () => { app.settings.kbHeight = 284; app.settings.kbMini = false; saveSettings(); buildKeys() } }, 'reset')]
+    ['keyboard height', h('button', { cls: 'dd', onclick: () => { app.settings.kbH = 222; app.settings.kbMini = false; saveSettings(); buildKeys() } }, 'reset')]
   ]],
   ['files', [
     ['export this project', h('button', { cls: 'dd', onclick: () => exportZip() }, 'zip')],

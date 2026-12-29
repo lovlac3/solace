@@ -242,9 +242,9 @@ export function buildKeys() {
     const row = (...k) => h('div', { cls: 'kr' }, k)
     kids.push(
       row([...ROWS[0]].map(letterKey)),
-      row([...ROWS[1]].map(letterKey), key('k-en', icon('enter'), enter, { label: 'enter', repeat: true })),
+      row([...ROWS[1]].map(letterKey), key('k-bs', icon('back'), n => erase(n > 25), { repeat: true, label: 'backspace' })),
       row(key('k-shift', icon('shift'), tapShift, { label: 'shift' }), [...ROWS[2]].map(letterKey), letterKey(','), letterKey('.'),
-        key('k-bs', icon('back'), n => erase(n > 25), { repeat: true, label: 'backspace' })),
+        key('k-en', icon('enter'), enter, { label: 'enter', repeat: true })),
       h('div', { cls: 'kr bot' }, h('div', { cls: 'dock l' }), key('k-sw', icon('kb'), () => setSystem(true), { hold: hideKeys, label: 'android keyboard, hold to hide' }),
         arrowKey('left'), key('k-sp', '', () => type(' '), { label: 'space', repeat: true }), arrowKey('right'), h('div', { cls: 'dock r' })))
   }
@@ -262,10 +262,11 @@ function tapShift() {
 }
 export const heightMax = () => Math.min(430, Math.max(150, Math.round(innerHeight * (innerHeight < 480 ? 0.48 : 0.6))))
 function sizeKeys() {
-  const s = app.settings, H = Math.min(heightMax(), Math.max(200, s.kbHeight))
-  // rows share 5 parts, the bottom row is 56/44 of one
-  const u = (H - 8) / (5 + 56 / 44)
+  const s = app.settings, H = Math.min(heightMax(), Math.max(200, s.kbH))
+  // a third goes to the sticks, the rest is 3 letter rows and 2 slightly shorter symbol rows
+  const b = Math.min(84, (H - 8) * 0.33), u = (H - 8 - b) / (3 + 2 * 0.86)
   box.style.setProperty('--u', (s.system || s.kbMini ? 44 : u) + 'px')
+  box.style.setProperty('--b', b + 'px')
   emit('kb')
 }
 function place() {
@@ -295,7 +296,7 @@ function watchHandle() {
     if (!moved) return
     const mini = H < 150
     if (mini !== s.kbMini) { s.kbMini = mini; buildKeys() }
-    if (!mini) { s.kbHeight = Math.max(200, Math.min(heightMax(), Math.round(H))); sizeKeys() }
+    if (!mini) { s.kbH = Math.max(200, Math.min(heightMax(), Math.round(H))); sizeKeys() }
   }, true)
   const end = e => { if (e.pointerId === id) { id = null; e.stopPropagation(); saveSettings() } }
   box.addEventListener('pointerup', end, true)
