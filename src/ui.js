@@ -57,7 +57,7 @@ export function icon(name, cls = '') {
   s.setAttribute('class', 'ic ' + cls)
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
   p.setAttribute('d', paths[name])
-  if (name === 'dots') p.setAttribute('stroke-width', '2.4')
+  if (name === 'dots') p.setAttribute('stroke-width', '2')
   s.append(p)
   return s
 }
