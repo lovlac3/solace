@@ -323,9 +323,19 @@ test('android keyboard types out there too', async t => {
   await t.setDoc('ab\ncd', 2); await android(t); await t.at(2); await drag(t, 'r', 22, 0, 350); const s = await spot(t); ok(s.over > 1); await t.p.keyboard.type('hey'); eq(await t.text(), 'ab' + ' '.repeat(s.over) + 'hey\ncd')
   await t.setDoc('ab\ncd', 2); await drag(t, 'r', 22, 0, 350); const o = (await spot(t)).over; for (const x of ['h', 'he', 'hey']) await t.cdp.send('Input.imeSetComposition', { text: x, selectionStart: x.length, selectionEnd: x.length }); await t.cdp.send('Input.insertText', { text: 'hey' }); await t.wait(80); eq(await t.text(), 'ab' + ' '.repeat(o) + 'hey\ncd')
 })
-test('indent guides sit on the letter columns and stay off wrapped rows', async t => {
-  await t.setDoc('a {\n  b {\n    c\n\n  }\n}'); const g = await t.p.evaluate(() => [...document.querySelectorAll('.cm-line')].map(e => { const s = getComputedStyle(e); return e.classList.contains('ig') ? [+e.style.getPropertyValue('--n'), parseFloat(s.backgroundSize), parseFloat(s.backgroundPositionX)] : 0 })), w = await t.p.evaluate(() => __t.app.view.defaultCharacterWidth)
-  eq(g.map(x => x && x[0]), [0, 1, 2, 2, 1, 0]); ok(Math.abs(g[2][1] - 2 * w - 1) < .1, [g[2], w]); eq(g[2][2], 4)
+// rows of each line, the text's left edge on each and the marks
+const lines = t => t.p.evaluate(() => [...document.querySelectorAll('.cm-line')].map(e => { const w = __t.app.view.defaultCharacterWidth, L = e.getBoundingClientRect().left + 4, r = document.createRange(); r.selectNodeContents(e); const rows = new Map(); for (const q of r.getClientRects()) if (q.width > 1) { const k = Math.round(q.top); rows.set(k, Math.min(rows.get(k) ?? 1e9, q.left)) } return { rows: [...rows.values()].map(x => +((x - L) / w).toFixed(1)), n: +e.style.getPropertyValue('--n'), end: getComputedStyle(e, e.matches('.nl0') ? '::before' : '::after').content, h: Math.round(e.offsetHeight / __t.app.view.defaultLineHeight), dots: [...e.querySelectorAll('.ws')].map(x => x.textContent.length) } }))
+test('spaces, line ends, indent lines and hanging rows like spck', async t => {
+  await t.setDoc('a {\n    b c {\n        ' + 'word '.repeat(12) + 'x\n        \n\n    }\n}'); await t.wait(100); const l = await lines(t)
+  eq(l.map(x => x.n), [0, 0, 1, 1, 0, 0, 0]); eq(l.map(x => x.end !== 'none'), [true, true, true, true, true, true, false]); eq(l.map(x => x.h), [1, 1, l[2].h, 1, 1, 1, 1]); ok(l[2].h > 1); eq(l[2].rows[0], 0); for (const x of l[2].rows.slice(1)) eq(x, 10); eq(l[1].dots, [4, 1, 1])
+  await t.cmd('settings'); await t.p.locator('#settings .sr', { hasText: 'show spaces' }).locator('button').click(); await t.p.goBack(); await t.wait(80); const o = await lines(t); eq(o.map(x => x.dots.length + (x.end !== 'none')), [0, 0, 0, 0, 0, 0, 0]); eq(o[2].n, 1)
+})
+test('tabs stay as wide as they were, hanging or not', async t => {
+  await t.open('t.lua', '\t\tlocal function abc(aaaaaaaa, bbbbbbbb, cccccccc, dddddddd)\tx\n\t\ty\n\tz\tq'); await t.wait(150); const at = await t.p.evaluate(() => { const v = __t.app.view, z = v.coordsAtPos(v.state.doc.line(3).from, 1).left, x = p => +((v.coordsAtPos(p, 1).left - z) / v.defaultCharacterWidth).toFixed(1), d = v.state.doc; return [x(1), x(2), x(d.line(2).from + 2), x(d.line(3).from + 1), x(d.line(3).from + 3)] }); eq(at, [4, 8, 8, 4, 8])
+})
+test('stick columns stay right on a hanging line', async t => {
+  await t.setDoc('  ' + 'x'.repeat(50) + '\n\n' + 'y'.repeat(36), 45); await t.wait(100); const [x, y] = await t.mid('.stick.r'); const col = () => t.p.evaluate(() => { const v = __t.app.view, c = document.querySelector('.cur').getBoundingClientRect(); return +((c.left + 1 - v.coordsAtPos(0, 1).left) / v.defaultCharacterWidth).toFixed(1) })
+  const a = await col(); await t.T.down(1, x, y); await t.T.move(1, x, y + 14); await t.p.waitForFunction(() => { const v = __t.app.view; return v.state.doc.lineAt(v.state.selection.main.head).number === 3 }); await t.T.up(1); await t.wait(180); eq(await col(), a)
 })
 test('position tag shows while moving then goes', async t => { await t.setDoc('x'.repeat(50)); const [x, y] = await t.mid('.stick.r'); await t.T.down(1, x, y); await t.T.move(1, x + 25, y); await t.wait(250); ok(/^1:\d+$/.test(await t.p.locator('#spot').textContent())); ok(await t.p.evaluate(() => document.querySelector('#spot').className === 'on')); await t.T.up(1); await t.wait(700); ok(await t.p.evaluate(() => document.querySelector('#spot').className === '')) })
 test('double tap selects a word, hold opens the wheel, middle cancels', async t => {

@@ -52,8 +52,15 @@ button:disabled { opacity: .35 }
 .cm-editor .cm-matchingBracket { background: #ffffff1c !important; outline: 1px solid #ffffff40 }
 .light .cm-matchingBracket { background: #0000001a !important; outline-color: #0003 }
 .cm-editor .cm-nonmatchingBracket { background: none !important; color: inherit }
-.cm-highlightSpace { background-image: radial-gradient(circle at 50% 55%, #555 12%, transparent 13%) !important }
-.ig { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--fg) 17%, transparent) 0 1px, transparent 1px calc(var(--in) * 1ch)) 4px 0 / calc((var(--n) - 1) * var(--in) * 1ch + 1px) 1.45em no-repeat }
+.cm-line { --mark: color-mix(in srgb, var(--fg) 34%, transparent); --guide: color-mix(in srgb, var(--fg) 22%, transparent); --dots: radial-gradient(circle at 50% 55%, var(--mark) .6px, transparent 1.1px) }
+.ws { background: var(--dots) 0 0 / 1ch 1.45em repeat-x }
+.wt { background: linear-gradient(var(--mark), var(--mark)) 50% 55% / 60% 1px no-repeat }
+.wt.lead { display: inline-block; width: calc(var(--in) * 1ch); text-indent: 0; vertical-align: top }
+.nl:not(.nl0)::after, .nl0::before { content: '¬'; position: absolute; color: var(--mark); pointer-events: none }
+.ig { background: repeating-linear-gradient(90deg, var(--guide) 0 1px, transparent 1px calc(var(--in) * 1ch)) calc(4px + var(--in) * 1ch) 0 / calc((var(--n) - 1) * var(--in) * 1ch + 1px) 100% no-repeat }
+.ig.deep { background-size: calc((var(--n) - 1) * var(--in) * 1ch + 1px) 1.45em }
+.cm-editor .cm-line.hang { padding-left: calc(4px + var(--h) * 1ch); text-indent: calc(var(--h) * -1ch); position: relative }
+.in::before { content: ''; position: absolute; top: 1.45em; bottom: 0; left: 4px; width: calc(var(--w) * 1ch + 1px); background: linear-gradient(var(--guide), var(--guide)) 100% 0 / 1px 100% no-repeat, var(--dots) 0 0 / 1ch 1.45em; pointer-events: none }
 .sel { background: color-mix(in srgb, var(--accent) 32%, transparent) }
 .row.sel { background: none }
 .cur { position: absolute; left: 0; top: 0; width: 2px; margin-left: -1px; background: var(--accent); transition: transform 0ms linear, box-shadow .16s; will-change: transform; pointer-events: none }

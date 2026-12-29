@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url'
 const root = process.env.ROOT || fileURLToPath(new URL('..', import.meta.url))
 const src = `export * from './src/lint.js'; export { fuzzy } from './src/quick.js'; export { buildRe, putIn } from './src/find.js'; export { readZip, makeZip, decode, mime } from './src/store.js'
 export { app, newPath, clash } from './src/app.js'; export { resolve, moduleText, build, guardLoops } from './src/preview.js'; export { isGiant, guessIndent, langOf, GIANT } from './src/cm.js'; export { lua } from './src/lua.js'
-export { ago, base, dir, ext } from './src/ui.js'; export * from './src/sizes.js'; export { symbolsFor } from './src/keys.js'; export * from './src/free.js'; export { guideCount } from './src/cm.js'; export { EditorState } from '@codemirror/state'; export { history, undo } from '@codemirror/commands'; export { getIndentation, ensureSyntaxTree, indentUnit } from '@codemirror/language'`
+export { ago, base, dir, ext } from './src/ui.js'; export * from './src/sizes.js'; export { symbolsFor } from './src/keys.js'; export * from './src/free.js'; export { depthOf } from './src/cm.js'; export { EditorState } from '@codemirror/state'; export { history, undo } from '@codemirror/commands'; export { getIndentation, ensureSyntaxTree, indentUnit } from '@codemirror/language'`
 const out = await build({ stdin: { contents: src, resolveDir: root }, bundle: true, format: 'esm', write: false, plugins: [inline], define: { __TEST__: 'false', __ONEFILE__: 'false' }, logLevel: 'silent' })
 globalThis.location = { pathname: '/' }
 const m = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
@@ -52,9 +52,9 @@ t('two ends out in the open stay in order, moving anywhere real drops it', () =>
   s = s.update(m.spread(a, { pos: 5, over: 0, down: 0 })).state; eq(put(s, 'x').doc.toString(), 'ab     x'); eq(s.sliceDoc(s.selection.main.from, s.selection.main.to), '\ncd')
   s = s.update({ selection: { anchor: 2 } }).state; e = m.ends(s); eq([e.one, e.h.over, s.field(m.free)], [true, 0, null])
 })
-t('indent guides follow the code, empty lines too', () => {
-  const g = (doc, unit = '  ') => { const s = m.EditorState.create({ doc, extensions: [m.indentUnit.of(unit), m.EditorState.tabSize.of(4)] }); return Array.from({ length: s.doc.lines }, (_, i) => m.guideCount(s, s.doc.line(i + 1))) }
-  eq(g('a {\n  b {\n    c\n  }\n}'), [0, 1, 2, 1, 0]); eq(g('a {\n\n  b\n\n  c\n   \n}\n\nd'), [0, 1, 1, 1, 1, 0, 0, 0, 0]); eq(g('\ta\n\t\tb\n    c\n\t  d', '\t'), [1, 2, 1, 2]); eq(g('   a'), [2]); eq(g('\n\n'), [0, 0, 0])
+t('depth follows the code, empty lines too', () => {
+  const g = (doc, unit = '  ') => { const s = m.EditorState.create({ doc, extensions: [m.indentUnit.of(unit), m.EditorState.tabSize.of(4)] }); return Array.from({ length: s.doc.lines }, (_, i) => m.depthOf(s, s.doc.line(i + 1))) }
+  eq(g('a {\n  b {\n    c\n  }\n}'), [0, 2, 4, 2, 0]); eq(g('a {\n\n      b\n\n  c\n   \n}\n\nd'), [0, 2, 6, 2, 2, 3, 0, 0, 0]); eq(g('\ta\n\t\tb\n    c\n\t  d', '\t'), [4, 8, 4, 6]); eq(g('\n\n'), [0, 0, 0])
 })
 
 t('json agrees with JSON.parse on thousands of random broken files', () => {

@@ -22,14 +22,14 @@ export function applyLook() {
   r.setProperty('--accent', /^#[\da-f]{6}$/i.test(s.accent) ? s.accent : ACCENTS[0])
   for (const k in PARTS) r.setProperty('--f-' + k, size(k) + 'px')
   r.setProperty('--row', s.row + 'px')
-  cm.configure({ wrap: s.wrap, spaces: s.spaces, tab: s.tab })
+  cm.configure({ wrap: s.wrap, marks: s.marks, tab: s.tab })
   app.view?.requestMeasure()
 }
 const set = (k, v) => {
   app.settings[k] = v
   saveSettings()
   applyLook()
-  if ((k === 'wrap' || k === 'spaces') && app.view && !$('#code').hidden) app.view.dispatch({ effects: cm.reconf() })
+  if ((k === 'wrap' || k === 'marks') && app.view && !$('#code').hidden) app.view.dispatch({ effects: cm.reconf() })
 }
 
 const num = (k, min, max, step = 1, unit = '') => {
@@ -84,7 +84,7 @@ const sections = () => [
     ['undo the separate sizes', h('button', { cls: 'dd', onclick: () => { set('sizes', {}); shown() } }, 'reset'), 'all of them go back to following everything']
   ]],
   ['editor', [
-    ['word wrap', flip('wrap')], ['show spaces', flip('spaces')],
+    ['word wrap', flip('wrap')], ['show spaces and line ends', flip('marks')],
     ['stop endless loops', flip('loops'), 'in the preview, after 8 seconds'],
     ['indent for new files', num('tab', 2, 8, 2), 'files that already have code keep their own']
   ]],

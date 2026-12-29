@@ -1,5 +1,5 @@
 import { EditorState, EditorSelection, Compartment, StateEffect, StateField, countColumn } from '@codemirror/state'
-import { EditorView, keymap, lineNumbers, highlightActiveLineGutter, highlightWhitespace, layer, RectangleMarker, Decoration, ViewPlugin, WidgetType, showTooltip } from '@codemirror/view'
+import { EditorView, keymap, lineNumbers, highlightActiveLineGutter, layer, RectangleMarker, Decoration, ViewPlugin, WidgetType, showTooltip } from '@codemirror/view'
 import { history, historyKeymap, defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, indentOnInput, syntaxHighlighting, HighlightStyle, indentUnit, getIndentUnit, syntaxTree } from '@codemirror/language'
 import { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap, acceptCompletion } from '@codemirror/autocomplete'
@@ -17,8 +17,8 @@ import { StreamLanguage } from '@codemirror/language'
 import { shell } from '@codemirror/legacy-modes/mode/shell'
 import { lua } from './lua.js'
 import { ext } from './ui.js'
-import { free, ends, fillGap, freeKeys } from './free.js'
-export { free, ends }
+import { free, ends, setFree, fillGap, freeKeys } from './free.js'
+export { free, ends, setFree }
 
 export const LANGS = {
   js: ['javascript', () => javascript({ jsx: true })], ts: ['typescript', () => javascript({ typescript: true })], tsx: ['tsx', () => javascript({ jsx: true, typescript: true })],
@@ -110,30 +110,54 @@ const selection = layer({
   markers: view => view.state.selection.main.empty ? [] : RectangleMarker.forRange(view, 'sel', view.state.selection.main)
 })
 
-// ---- indent guides, one background per line so scrolling stays native
+// ---- spaces, line ends and indent lines, drawn as plain backgrounds so scrolling stays native
 
-const guide = []
-const guideOf = n => guide[n] ||= Decoration.line({ class: 'ig', attributes: { style: `--n:${n}` } })
-export function guideCount(state, line, unit = getIndentUnit(state)) {
-  const depth = l => { const w = /^[ \t]*/.exec(l.text)[0]; return w.length === l.length ? -1 : Math.ceil(countColumn(w, state.tabSize) / unit) }
-  const own = depth(line)
-  if (own >= 0) return own
-  // an empty line goes by the code around it
+const HANG = 2
+// how deep a line is in columns. an empty one goes by the code around it
+export function depthOf(state, line) {
+  const own = l => l.length ? countColumn(/^[ \t]*/.exec(l.text)[0], state.tabSize) : -1, w = own(line)
+  if (w >= 0) return w
   const look = d => {
-    for (let i = line.number + d, k = 0; i > 0 && i <= state.doc.lines && k < 50; i += d, k++) { const n = depth(state.doc.line(i)); if (n >= 0) return n }
+    for (let i = line.number + d, k = 0; i > 0 && i <= state.doc.lines && k < 50; i += d, k++) { const n = own(state.doc.line(i)); if (n >= 0) return n }
     return 0
   }
   const up = look(-1), down = look(1)
-  return up < down ? up + 1 : down
+  return down > up ? Math.min(down, up + getIndentUnit(state)) : down
 }
-const guides = ViewPlugin.fromClass(class {
+const kinds = new Map()
+function lineLook(state, line, wide) {
+  const w = depthOf(state, line), n = Math.max(0, Math.ceil(w / getIndentUnit(state)) - 1), end = cfg.marks && line.number < state.doc.lines
+  // only lines that can wrap hang. tabs need it to be whole tabs or they'd move
+  const size = state.tabSize, tabs = line.length < GIANT && line.text.includes('\t')
+  let hang = cfg.wrap && line.length > 15 ? w + HANG : 0
+  if (hang && tabs) hang = Math.ceil(hang / size) * size
+  // too deep to line up on a narrow screen, so it stops halfway and the lines stay off the wrapped rows
+  const max = Math.floor(wide * 0.6), deep = hang > max
+  if (deep) hang = tabs ? Math.floor(max / size) * size : max
+  const key = [w, n, end, hang, deep, !line.length, tabs].join()
+  let d = kinds.get(key)
+  if (!d) kinds.set(key, d = !n && !end && !hang ? null : Decoration.line({
+    class: [n && 'ig', end && (line.length ? 'nl' : 'nl nl0'), hang && 'hang', hang && w && !deep && 'in', deep && 'deep'].filter(Boolean).join(' '), attributes: { style: `--n:${n};--w:${w};--h:${hang}` }
+  }))
+  return d
+}
+const space = Decoration.mark({ class: 'ws' }), tabMark = Decoration.mark({ class: 'wt' }), tabLead = Decoration.mark({ class: 'wt lead' })
+const indents = ViewPlugin.fromClass(class {
   constructor(v) { this.decorations = this.build(v) }
-  update(u) { if (u.docChanged || u.viewportChanged || u.startState.facet(indentUnit) !== u.state.facet(indentUnit) || u.startState.tabSize !== u.state.tabSize) this.decorations = this.build(u.view) }
+  update(u) { if (u.docChanged || u.viewportChanged || this.wide !== this.cols(u.view) || u.transactions.some(tr => tr.reconfigured)) this.decorations = this.build(u.view) }
+  cols(view) { return Math.floor((innerWidth - 40) / view.defaultCharacterWidth) }
   build(view) {
-    const { state } = view, unit = getIndentUnit(state), out = []
+    const { state } = view, out = [], wide = this.wide = this.cols(view)
+    let last = -1
     for (const { from, to } of view.visibleRanges) for (let p = from; p <= to;) {
-      const line = state.doc.lineAt(p), n = guideCount(state, line, unit)
-      if (n && out[out.length - 1]?.from !== line.from) out.push(guideOf(n).range(line.from))
+      const line = state.doc.lineAt(p), d = line.from !== last && lineLook(state, line, wide)
+      last = line.from
+      if (d) out.push(d.range(line.from))
+      const a = Math.max(line.from, from), text = line.text.slice(a - line.from, Math.min(line.to, to) - line.from), lead = a === line.from ? /^[ \t]*/.exec(text)[0].length : 0
+      if (cfg.marks || lead) for (const m of text.matchAll(/ +|\t/g)) {
+        const tab = m[0] === '\t', first = m.index < lead
+        if (cfg.marks || (tab && first)) out.push((tab ? first ? tabLead : tabMark : space).range(a + m.index, a + m.index + m[0].length))
+      }
       p = line.to + 1
     }
     return Decoration.set(out)
@@ -232,13 +256,12 @@ function wordSource(cx) {
 import { Facet } from '@codemirror/state'
 export const fileName = Facet.define({ combine: v => v[0] || '' })
 
-const C = { wrap: new Compartment, edit: new Compartment, lang: new Compartment, spaces: new Compartment, tab: new Compartment }
-let cfg = { wrap: true, spaces: false, tab: 2, system: false, onUpdate() {}, onLine() {} }
+const C = { wrap: new Compartment, edit: new Compartment, lang: new Compartment, tab: new Compartment }
+let cfg = { wrap: true, marks: true, tab: 2, system: false, onUpdate() {}, onLine() {} }
 export const configure = o => Object.assign(cfg, o)
 
 const parts = {
   wrap: () => cfg.wrap ? EditorView.lineWrapping : [],
-  spaces: () => cfg.spaces ? highlightWhitespace() : [],
   // not editable means android never offers its own keyboard or handles
   edit: () => EditorView.editable.of(cfg.system)
 }
@@ -278,9 +301,9 @@ export function makeState(path, text, lang, sel) {
       history(), indentOnInput(), bracketMatching(), closeBrackets(),
       autocompletion({ closeOnBlur: false, icons: false, maxRenderedOptions: 40, aboveCursor: false }),
       EditorState.languageData.of(() => [{ autocomplete: wordSource }]),
-      syntaxHighlighting(hl), free, fillGap, selection, cursors, guides, query, matches, problems, attrs,
+      syntaxHighlighting(hl), free, fillGap, selection, cursors, indents, query, matches, problems, attrs,
       C.lang.of(giant ? [] : LANGS[lang || langOf(path)][1]()),
-      C.wrap.of(parts.wrap()), C.spaces.of(parts.spaces()), C.edit.of(parts.edit()), C.tab.of(indent(guessIndent(text))),
+      C.wrap.of(parts.wrap()), C.edit.of(parts.edit()), C.tab.of(indent(guessIndent(text))),
       keymap.of([{ key: 'Tab', run: acceptCompletion }, ...freeKeys, ...closeBracketsKeymap, ...cfg.keys || [], ...defaultKeymap, ...historyKeymap, ...completionKeymap.filter(k => k.key !== 'Enter'), indentWithTab]),
       EditorView.updateListener.of(u => cfg.onUpdate(u))
     ]

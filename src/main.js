@@ -127,7 +127,7 @@ async function boot() {
   window.stage = 'building the page'
   const s = app.settings
   cm.configure({
-    system: s.system, wrap: s.wrap, spaces: s.spaces, tab: s.tab, onUpdate, onLine: () => openQuick(':'),
+    system: s.system, wrap: s.wrap, marks: s.marks, tab: s.tab, onUpdate, onLine: () => openQuick(':'),
     keys: [{ key: 'Mod-z', run: doUndo }, { key: 'Mod-y', run: doRedo }, { key: 'Mod-Shift-z', run: doRedo }]
   })
   cm.setWordSource(function* (skip) { for (const [p, f] of app.files) if (p !== skip && f.text !== undefined && f.text.length < 400000) yield [p, f.text] })
