@@ -343,6 +343,14 @@ test('bluetooth keyboard: typing, shortcuts, escape', async t => {
 })
 test('rotate the phone with everything open', async t => { await t.tap('[aria-label=search]'); await t.p.setViewportSize({ width: 740, height: 360 }); await t.wait(150); ok((await t.p.locator('.cm-scroller').boundingBox()).height > 20, 'code squashed'); await t.p.keyboard.press('Escape'); await t.key('a'); await t.p.setViewportSize({ width: 320, height: 560 }); await t.wait(150); ok((await t.p.locator('.cm-scroller').boundingBox()).height > 100); await t.key('p') })
 test('works offline once loaded', async t => { await t.p.evaluate(() => navigator.serviceWorker.ready); await t.wait(500); await t.c.setOffline(true); t.s.close(); await t.p.reload(); await t.ready(); await t.key('a') }, { sw: true })
+test('a start that fails or hangs says why', async t => {
+  const p = await t.c.newPage(), said = () => p.locator('#stuck').textContent({ timeout: 8000 })
+  await p.addInitScript(() => { if (location.hash === '#hang') IDBFactory.prototype.open = () => ({}) })
+  await p.goto(t.s.url + '?1#hang'); ok((await said()).includes('stuck at: opening storage'))
+  await p.route('**/app.js', r => r.abort()); await p.goto(t.s.url + '?2'); ok((await said()).includes("couldn't load"))
+  await p.unroute('**/app.js'); await p.route('**/app.js', r => r.fulfill({ contentType: 'text/javascript', body: 'let a = ;' })); await p.goto(t.s.url + '?3'); ok((await said()).includes('SyntaxError'))
+  await p.unroute('**/app.js'); await p.goto(t.s.url + '?4'); await p.waitForSelector('body.up'); await t.wait(400); eq(await p.locator('#stuck').count(), 0); await p.close()
+})
 
 module.exports = T
 if (require.main === module) (async () => {

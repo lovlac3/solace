@@ -8,6 +8,21 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="app.css">
+<script>
+// if the app can't start, say why instead of staying dark
+(function () {
+  var box, up = function () { return document.body && document.body.classList.contains('up') }
+  function say(m) {
+    if (up() || !document.documentElement) return
+    if (!box) { box = document.createElement('pre'); box.id = 'stuck'; box.style.cssText = 'position:fixed;top:0;left:0;right:0;margin:0;padding:24px 16px;color:#ccc;font:14px/1.5 monospace;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text'; document.documentElement.appendChild(box) }
+    box.textContent += m + '\n\n'
+  }
+  addEventListener('error', function (e) { var t = e.target; say(t && t !== window ? "couldn't load " + (t.src || t.href) : e.message + '\n' + (e.filename || '').split('/').pop() + ':' + e.lineno + ':' + e.colno) }, true)
+  addEventListener('unhandledrejection', function (e) { say(String(e.reason && e.reason.stack || e.reason)) })
+  setTimeout(function () { say('still loading, stuck at: ' + (window.stage || 'app.js') + '\n' + navigator.userAgent) }, 5000)
+  var t = setInterval(function () { if (up()) { clearInterval(t); if (box) box.remove() } }, 300)
+})()
+</script>
 </head>
 <body>
 <div id="top"><div id="tabs"></div></div>
