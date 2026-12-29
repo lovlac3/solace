@@ -245,8 +245,8 @@ export function buildKeys() {
       row([...ROWS[1]].map(letterKey), key('k-bs', icon('back'), n => erase(n > 25), { repeat: true, label: 'backspace' })),
       row(key('k-shift', icon('shift'), tapShift, { label: 'shift' }), [...ROWS[2]].map(letterKey), letterKey(','), letterKey('.'),
         key('k-en', icon('enter'), enter, { label: 'enter', repeat: true })),
-      h('div', { cls: 'kr bot' }, h('div', { cls: 'dock l' }), key('k-sw', icon('kb'), () => setSystem(true), { hold: hideKeys, label: 'android keyboard, hold to hide' }),
-        arrowKey('left'), key('k-sp', '', () => type(' '), { label: 'space', repeat: true }), arrowKey('right'), h('div', { cls: 'dock r' })))
+      h('div', { cls: 'kr bot' }, h('div', { cls: 'dock l' }), arrowKey('left'), key('k-sp', '', () => type(' '), { label: 'space', repeat: true }),
+        arrowKey('right'), h('div', { cls: 'dock r' })))
   }
   box.replaceChildren(...kids)
   sticks ||= makeSticks()

@@ -247,11 +247,11 @@ test('double tap selects a word, hold opens the wheel, middle cancels', async t 
   eq(await wheel(...a(34)), 'comment out'); eq(await t.text(), '// one twotwo three'); eq(await wheel(...a(101)), 'select line'); eq(await t.sel(), [0, 19]); eq(await wheel(...a(11)), 'find'); eq(await t.p.locator('#find').isVisible(), true)
 })
 test('select block grows', async t => { await t.setDoc('function a() {\n  if (x) {\n    y()\n  }\n}', 32); await t.cmd('select block'); const [a, b] = await t.sel(); await t.cmd('select block'); const [c, d] = await t.sel(); ok(a > c && b <= d) })
-test('enter sits under backspace, sticks keep clear of the keys', async t => {
+test('enter sits under backspace, space is short, sticks keep clear of the keys', async t => {
   for (const width of [320, 360, 412]) {
     await t.p.setViewportSize({ width, height: 740 }); await t.wait(80)
-    const box = q => t.p.locator(q).first().boundingBox(), [en, bs, l, r, sw, ar, sh] = await Promise.all(['.k-en', '.k-bs', '.stick.l', '.stick.r', '.k-sw', '.k-right', '.k-shift'].map(box))
-    ok(en.y >= bs.y + bs.height - 1); ok(l.width > 58 && Math.abs(l.width - l.height) < 1, l.width)
+    const box = q => t.p.locator(q).first().boundingBox(), [en, bs, l, r, sw, ar, sh] = await Promise.all(['.k-en', '.k-bs', '.stick.l', '.stick.r', '.k-left', '.k-right', '.k-shift'].map(box)), sp = await box('.k-sp')
+    ok(en.y >= bs.y + bs.height - 1); ok(sp.width > 30 && await t.p.locator('.k-sp .kf').evaluate(e => e.offsetHeight) < 27, sp.width); eq(await t.p.locator('.kr.bot .k').count(), 3); ok(l.width > 58 && Math.abs(l.width - l.height) < 1, l.width)
     ok(sw.x - l.x - l.width >= 7 && r.x - ar.x - ar.width >= 7 && l.x >= 7 && l.y - sh.y - sh.height >= 6, width)
   }
 })
@@ -261,18 +261,19 @@ test('keyboard drags taller, shorter, to one row, and back', async t => {
   await drag(60); const h1 = await hgt(); ok(h1 > h0 + 50); await drag(-300); const m = await hgt(); ok(m < 60, m); await t.wait(300); await t.p.reload(); await t.ready(); eq(await hgt(), m); await drag(200); ok(await hgt() > 200)
 })
 test('hide and show the keyboard, sticks float', async t => {
-  await t.hold('.k-sw', 500); eq(await t.p.locator('#kb').isVisible(), false); eq(await t.p.locator('#float .stick').count(), 2); await t.setDoc('x'.repeat(30)); const [x, y] = await t.mid('.stick.r'); await t.T.down(1, x, y); await t.T.move(1, x + 28, y); await t.wait(200); await t.T.up(1); ok((await t.sel())[0] > 1)
+  await t.cmd('hide keyboard'); eq(await t.p.locator('#kb').isVisible(), false); eq(await t.p.locator('#float .stick').count(), 2); await t.setDoc('x'.repeat(30)); const [x, y] = await t.mid('.stick.r'); await t.T.down(1, x, y); await t.T.move(1, x + 28, y); await t.wait(200); await t.T.up(1); ok((await t.sel())[0] > 1)
   await t.tap('#kbopen'); eq(await t.p.locator('#kb').isVisible(), true)
 })
+const android = async t => { await t.cmd('settings'); await t.p.locator('#settings .sr', { hasText: 'android keyboard' }).locator('button').click(); await t.p.goBack(); await t.wait(80); await t.tap('.cm-content') }
 test('android keyboard mode and back', async t => {
-  await t.setDoc('ab', 2); await t.tap('.k-sw'); await t.wait(100); eq(await t.p.evaluate(() => [document.activeElement.className.includes('cm-content'), document.activeElement.contentEditable]), [true, 'true']); await t.p.keyboard.type('c'); eq(await t.text(), 'abc'); await t.sym('('); eq(await t.text(), 'abc()'); await t.tap('.k-own'); await t.wait(80); eq(await t.p.evaluate(() => [document.activeElement.tagName, document.querySelector('.cm-content').contentEditable]), ['BODY', 'false']); await t.key('d'); eq(await t.text(), 'abc(d)')
+  await t.setDoc('ab', 2); await android(t); await t.wait(100); eq(await t.p.evaluate(() => [document.activeElement.className.includes('cm-content'), document.activeElement.contentEditable]), [true, 'true']); await t.p.keyboard.type('c'); eq(await t.text(), 'abc'); await t.sym('('); eq(await t.text(), 'abc()'); await t.tap('.k-own'); await t.wait(80); eq(await t.p.evaluate(() => [document.activeElement.tagName, document.querySelector('.cm-content').contentEditable]), ['BODY', 'false']); await t.key('d'); eq(await t.text(), 'abc(d)')
 })
 test('suggestions come from other files and tab takes them', async t => {
   await t.open('w.js', 'let wonderfulThing = 1'); await t.open('main.js'); await t.setDoc(''); for (const k of 'wond') await t.key(k); await t.p.waitForSelector('.cm-tooltip-autocomplete'); await t.tap('.k-tab'); eq(await t.text(), 'wonderfulThing')
   await t.setDoc(''); for (const k of 'wond') await t.key(k); await t.p.waitForSelector('.cm-tooltip-autocomplete'); await t.wait(100); await t.tap('.cm-tooltip-autocomplete li'); await t.wait(50); eq(await t.text(), 'wonderfulThing')
   await t.setDoc(''); for (const k of 'wond') await t.key(k); await t.p.waitForSelector('.cm-tooltip-autocomplete'); await t.tap('.k-en'); eq(await t.text(), 'wond\n')
 })
-test('snippets put the cursor at the bar', async t => { await t.setDoc(''); await t.p.evaluate(() => { __t.app.settings.snippets.push({ label: 'log', text: 'console.log({$x}|)' }) }); await t.hold('.sy', 650); await t.p.goBack(); await t.tap('.k-sw'); await t.tap('.k-own'); await t.tap('.sn'); eq(await t.text(), 'console.log({$x})'); eq(await t.sel(), [16, 16]) })
+test('snippets put the cursor at the bar', async t => { await t.setDoc(''); await t.p.evaluate(() => { __t.app.settings.snippets.push({ label: 'log', text: 'console.log({$x}|)' }) }); await t.hold('.sy', 650); await t.p.goBack(); await android(t); await t.tap('.k-own'); await t.tap('.sn'); eq(await t.text(), 'console.log({$x})'); eq(await t.sel(), [16, 16]) })
 test('symbols move, and most used is only offered', async t => {
   const order = () => t.p.evaluate(() => [...document.querySelectorAll('.strip .sy')].slice(0, 5).map(e => e.dataset.s)); await t.setDoc(''); for (const s of ['?', '?', '?', '!', '!', '&', '|']) await t.sym(s); eq(await order(), ['(', ')', '{', '}', '=']); await t.p.evaluate(() => { document.querySelector('.strip').scrollLeft = 0 }); await t.hold('.sy', 650); await t.tap('.chip:has-text("}")'); await t.tap('.symed .tb'); eq(await order(), ['(', ')', '}', '{', '=']); await t.tap('.symed .tb.wide'); eq((await order()).slice(0, 2), ['?', '!'])
 })
@@ -300,7 +301,7 @@ test('undo stays with its own file across tab switches', async t => { await t.se
 
 // ---- power: the real files from spud, and big ones
 for (const wrap of [true, false]) test(`engine.c and 10k lines, wrap ${wrap}: line numbers sit on their lines`, async t => {
-  await t.p.evaluate(w => { __t.app.settings.wrap = w; __t.cm.configure({ wrap: w }) }, wrap); await t.hold('.k-sw', 500)
+  await t.p.evaluate(w => { __t.app.settings.wrap = w; __t.cm.configure({ wrap: w }) }, wrap); await t.cmd('hide keyboard')
   const big = Array.from({ length: 10000 }, (_, i) => `const row${i + 1} = make(${i}, "${'word '.repeat(i * 7 % 23)}")`).join('\n')
   for (const [n, s, c] of [['engine.c', fs.readFileSync(SPUD + '/engine.c', 'utf8'), 312], ['big.js', big, 10000]]) {
     await t.open(n, s); await t.wait(200)
@@ -318,7 +319,7 @@ for (const wrap of [true, false]) test(`engine.c and 10k lines, wrap ${wrap}: li
   }
 })
 test('fling through engine.c with wrap does not drop frames badly', async t => {
-  await t.hold('.k-sw', 500); await t.open('engine.c', fs.readFileSync(SPUD + '/engine.c', 'utf8')); await t.wait(500)
+  await t.cmd('hide keyboard'); await t.open('engine.c', fs.readFileSync(SPUD + '/engine.c', 'utf8')); await t.wait(500)
   const r = await t.p.evaluate(async () => { const sc = __t.app.view.scrollDOM, long = []; new PerformanceObserver(l => l.getEntries().forEach(e => long.push(Math.round(e.duration)))).observe({ entryTypes: ['longtask'] }); const times = []; let last = performance.now(); for (let i = 0; i < 90; i++) { sc.scrollTop += 220; await new Promise(r => requestAnimationFrame(r)); const n = performance.now(); times.push(n - last); last = n } times.sort((a, b) => a - b); return { p50: times[45] | 0, p95: times[85] | 0, max: times[89] | 0, long } })
   console.log('      fling', JSON.stringify(r)); ok(r.p95 < 50, JSON.stringify(r))
 })
