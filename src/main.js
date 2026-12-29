@@ -13,6 +13,7 @@ import { copy, paste, selectWord, selectLine, selectBlock, duplicate, setFind } 
 import { initFind, openFind } from './find.js'
 import { initQuick, openQuick, setCommands } from './quick.js'
 import { settings, applyLook } from './settings.js'
+import { oldSizes } from './sizes.js'
 import { initPreview, runProject } from './preview.js'
 
 const HELLO = [
@@ -120,6 +121,7 @@ async function boot() {
   window.stage = 'reading projects'
   try {
     Object.assign(app.settings, await store.get('kv', 'settings'))
+    oldSizes(app.settings)
     await loadProjects()
   } catch (e) { console.error(e) }
   window.stage = 'building the page'

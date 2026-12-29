@@ -3,6 +3,7 @@ import { app, saveSettings } from './app.js'
 import * as cm from './cm.js'
 import { buildKeys, setSystem, editSymbols } from './keys.js'
 import { exportZip } from './drawer.js'
+import { PARTS, LOW, HIGH, size, nudge } from './sizes.js'
 
 export const THEMES = {
   monokai: ['Monokai', { fg: '#f8f8f2', kw: '#f92672', str: '#e6db74', num: '#ae81ff', com: '#88846f', fn: '#a6e22e', type: '#66d9ef', tag: '#f92672', op: '#f92672', prop: '#f8f8f2', esc: '#ae81ff' }],
@@ -19,9 +20,8 @@ export function applyLook() {
   r.setProperty('--code', t.bg || '#000')
   document.body.classList.toggle('light', !!t.bg)
   r.setProperty('--accent', /^#[\da-f]{6}$/i.test(s.accent) ? s.accent : ACCENTS[0])
-  r.setProperty('--ui', s.uiSize + 'px')
+  for (const k in PARTS) r.setProperty('--f-' + k, size(k) + 'px')
   r.setProperty('--row', s.row + 'px')
-  r.setProperty('--font', s.font + 'px')
   cm.configure({ wrap: s.wrap, spaces: s.spaces, tab: s.tab })
   app.view?.requestMeasure()
 }
@@ -37,6 +37,13 @@ const num = (k, min, max, step = 1, unit = '') => {
   const go = d => () => { set(k, Math.max(min, Math.min(max, app.settings[k] + d))); show() }
   show()
   return h('div', { cls: 'num' }, h('button', { 'aria-label': 'less', onclick: go(-step) }, '−'), out, h('button', { 'aria-label': 'more', onclick: go(step) }, '+'))
+}
+// every number here can move when the global size does
+const shown = () => document.querySelectorAll('#settings [data-f]').forEach(e => { e.textContent = size(e.dataset.f) })
+const globalSize = () => { const n = num('text', LOW, HIGH); n.addEventListener('click', shown); return n }
+const part = k => {
+  const go = d => () => { nudge(k, d); saveSettings(); applyLook(); shown() }
+  return h('div', { cls: 'num' }, h('button', { 'aria-label': 'less', onclick: go(-1) }, '−'), h('span', { cls: 'nv', 'data-f': k }, String(size(k))), h('button', { 'aria-label': 'more', onclick: go(1) }, '+'))
 }
 const flip = (k, f) => {
   const b = h('button', { cls: 'sw' + (app.settings[k] ? ' on' : ''), role: 'switch', 'aria-checked': String(!!app.settings[k]), onclick: () => {
@@ -69,10 +76,15 @@ function accentPick() {
 
 const sections = () => [
   ['look', [
-    ['theme', themePick()], ['accent', accentPick()], ['ui text size', num('uiSize', 11, 18)], ['row height', num('row', 20, 44, 2)]
+    ['theme', themePick()], ['accent', accentPick()], ['row height', num('row', 14, 44, 2)]
+  ]],
+  ['font size', [
+    ['everything', globalSize(), 'titles and tiny text shrink slower, so they stay readable'],
+    ...Object.keys(PARTS).map(k => [PARTS[k][0], part(k)]),
+    ['undo the separate sizes', h('button', { cls: 'dd', onclick: () => { set('sizes', {}); shown() } }, 'reset'), 'all of them go back to following everything']
   ]],
   ['editor', [
-    ['font size', num('font', 9, 26)], ['word wrap', flip('wrap')], ['show spaces', flip('spaces')],
+    ['word wrap', flip('wrap')], ['show spaces', flip('spaces')],
     ['stop endless loops', flip('loops'), 'in the preview, after 8 seconds'],
     ['indent for new files', num('tab', 2, 8, 2), 'files that already have code keep their own']
   ]],
