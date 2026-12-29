@@ -247,8 +247,16 @@ test('double tap selects a word, hold opens the wheel, middle cancels', async t 
   eq(await wheel(...a(34)), 'comment out'); eq(await t.text(), '// one twotwo three'); eq(await wheel(...a(101)), 'select line'); eq(await t.sel(), [0, 19]); eq(await wheel(...a(11)), 'find'); eq(await t.p.locator('#find').isVisible(), true)
 })
 test('select block grows', async t => { await t.setDoc('function a() {\n  if (x) {\n    y()\n  }\n}', 32); await t.cmd('select block'); const [a, b] = await t.sel(); await t.cmd('select block'); const [c, d] = await t.sel(); ok(a > c && b <= d) })
+test('enter sits under backspace, sticks keep clear of the keys', async t => {
+  for (const width of [320, 360, 412]) {
+    await t.p.setViewportSize({ width, height: 740 }); await t.wait(80)
+    const box = q => t.p.locator(q).first().boundingBox(), [en, bs, l, r, sw, ar, sh] = await Promise.all(['.k-en', '.k-bs', '.stick.l', '.stick.r', '.k-sw', '.k-right', '.k-shift'].map(box))
+    ok(en.y >= bs.y + bs.height - 1); ok(l.width > 58 && Math.abs(l.width - l.height) < 1, l.width)
+    ok(sw.x - l.x - l.width >= 7 && r.x - ar.x - ar.width >= 7 && l.x >= 7 && l.y - sh.y - sh.height >= 6, width)
+  }
+})
 test('keyboard drags taller, shorter, to one row, and back', async t => {
-  const hgt = () => t.p.evaluate(() => document.querySelector('#kb').offsetHeight); const h0 = await hgt(); ok(Math.abs(h0 - 285) < 3, h0)
+  const hgt = () => t.p.evaluate(() => document.querySelector('#kb').offsetHeight); const h0 = await hgt(); ok(Math.abs(h0 - 223) < 3, h0)
   const drag = async d => { const [x, y] = await t.mid('.handle'); await t.T.down(1, x, y); for (let i = 1; i <= 8; i++) await t.T.move(1, x, y - d * i / 8); await t.T.up(1); await t.wait(50) }
   await drag(60); const h1 = await hgt(); ok(h1 > h0 + 50); await drag(-300); const m = await hgt(); ok(m < 60, m); await t.wait(300); await t.p.reload(); await t.ready(); eq(await hgt(), m); await drag(200); ok(await hgt() > 200)
 })
