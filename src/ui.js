@@ -21,7 +21,7 @@ const paths = {
   search: 'M11.5 7a4.5 4.5 0 1 1-9 0a4.5 4.5 0 0 1 9 0zM10.3 10.3L14 14',
   run: 'M4.5 2.8v10.4L13 8z',
   dots: 'M3 8h.01M8 8h.01M13 8h.01',
-  gear: 'M10.2 8a2.2 2.2 0 1 1-4.4 0a2.2 2.2 0 0 1 4.4 0zM8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6L5 5M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4',
+  gear: 'M6.4 3.6L6.5 1.6L9.5 1.6L9.6 3.6L11 4.4L12.8 3.5L14.3 6.1L12.6 7.2L12.6 8.8L14.3 9.9L12.8 12.5L11 11.6L9.6 12.4L9.5 14.4L6.5 14.4L6.4 12.4L5 11.6L3.2 12.5L1.7 9.9L3.4 8.8L3.4 7.2L1.7 6.1L3.2 3.5L5 4.4zM9.9 8a1.9 1.9 0 1 1-3.8 0a1.9 1.9 0 0 1 3.8 0z',
   import: 'M8 2v8M4.8 7L8 10.2L11.2 7M2.5 11v2.5h11V11',
   export: 'M8 10.2V2.2M4.8 5.2L8 2l3.2 3.2M2.5 11v2.5h11V11',
   newfile: 'M8.5 2H3.5v12h5M8.5 2L12 5.5V8M12 10v5M9.5 12.5h5',
@@ -57,7 +57,7 @@ export function icon(name, cls = '') {
   s.setAttribute('class', 'ic ' + cls)
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
   p.setAttribute('d', paths[name])
-  if (name === 'dots') p.setAttribute('stroke-width', '2.4')
+  if (name === 'dots') p.setAttribute('stroke-width', '2')
   s.append(p)
   return s
 }
